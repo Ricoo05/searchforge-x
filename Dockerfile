@@ -13,6 +13,12 @@ COPY --from=web /web/dist ./web/dist
 RUN mvn --batch-mode --no-transfer-progress clean verify || { cat target/surefire-reports/*dump* 2>/dev/null; exit 1; }
 
 FROM eclipse-temurin:21-jre
+# Java runs directly, so the base image's Pebble supervisor is unused.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade --no-install-recommends \
+       libc-bin libc-gconv-modules-extra libc6 locales login.defs passwd \
+    && rm -f /usr/bin/pebble \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /build/target/searchforge-x-0.1.0-SNAPSHOT.jar /app/searchforge.jar
 ENV SEARCHFORGE_BIND=0.0.0.0
