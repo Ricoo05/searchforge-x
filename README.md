@@ -85,7 +85,7 @@ demo: `java -jar target/searchforge-x-0.1.0-SNAPSHOT.jar`.
 
 Latest Java suite: 30 passed, 0 failed/errors/skipped. Python evaluator: 2 passed.
 Real subprocess tests cover mid-segment/mid-manifest writes, force/publication boundaries,
-recovery interruption, cleanup, worker loss/restart and compatible distributed rankings.
+recovery interruption, cleanup, worker loss/restart and compatible sharded rankings.
 One shutdown race was found, fixed and strengthened with 100 regression repetitions.
 See RELIABILITY_TESTS.md and retained raw evidence.
 
