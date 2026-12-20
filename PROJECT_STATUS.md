@@ -12,12 +12,11 @@ Java 21 and Maven for the coordinator, worker processes, and JUnit tests. The `w
 
 Run `docker compose up --build`, open http://127.0.0.1:8090, and load the sample corpus. To build the frontend and run Maven verification, run `npm ci --prefix web`, `npm run build --prefix web`, then `mvn clean verify`.
 
-Verified all 8 GitHub Actions jobs passed on rewritten main at `74af66659eac7f72e63a6165782a319c4b300730`.
-The [Java correctness workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50675430895) passed all 5 jobs.
-The [CodeQL workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50675430897) passed all 3 analyses.
+All 8 GitHub Actions checks passed on main at [`47d2eb5`](https://github.com/Ricoo05/searchforge-x/commit/47d2eb5b7c3ddf6007f5982a5d8771b198b2d68a).
+The [Java correctness workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50677702819) passed all 5 jobs.
+The [CodeQL workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50677702716) passed all 3 analyses.
 
-Dependency maintenance combines updates to Maven plugins, JUnit, GitHub Actions, and frontend test tooling.
-The 11 upstream PRs are recorded in the integration commit history.
+All 11 dependency PRs (#1 through #11) merged through [PR #14](https://github.com/Ricoo05/searchforge-x/pull/14), updating Maven plugins, JUnit, GitHub Actions, and frontend test tooling.
 See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?query=branch%3Amain) for current verification.
 
 ## Done
