@@ -11,11 +11,11 @@ Java 21 and Maven for the coordinator, worker processes, and JUnit tests. The `w
 ## How to run and test
 
 Run `docker compose up --build -d --wait`, open http://127.0.0.1:8090, and follow the [README quick start](README.md#docker-quick-start) to load and search the sample corpus. To build the frontend and run Maven verification, run `npm ci --prefix web`, `npm run build --prefix web`, then `mvn clean verify`.
-Verified that a signed-out visitor can open the repository, clone it over HTTPS, and download the ZIP.
+Verified without signing in that the [public repository](https://github.com/Ricoo05/searchforge-x) and README open, HTTPS cloning works, and the ZIP contains the Docker build files.
 
-All 8 GitHub Actions checks passed on main at [`47d2eb5`](https://github.com/Ricoo05/searchforge-x/commit/47d2eb5b7c3ddf6007f5982a5d8771b198b2d68a).
-The [Java correctness workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50677702819) passed all 5 jobs.
-The [CodeQL workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50677702716) passed all 3 analyses.
+All 8 GitHub Actions checks passed on main at [`bed65ae`](https://github.com/Ricoo05/searchforge-x/commit/bed65aec36999de584a05820ba79c3ad498efd27).
+The [Java correctness workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50678813459) passed all 5 jobs, including Docker startup and browser tests.
+The [CodeQL workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50678813436) passed all 3 analyses.
 
 All 11 dependency PRs (#1 through #11) merged through [PR #14](https://github.com/Ricoo05/searchforge-x/pull/14), updating Maven plugins, JUnit, GitHub Actions, and frontend test tooling.
 See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?query=branch%3Amain) for current verification.
