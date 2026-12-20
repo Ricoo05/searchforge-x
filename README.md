@@ -9,11 +9,8 @@ The repository is public and MIT-licensed. Local validation passes 32 Java, five
 42 real-backend browser tests across Chromium, Firefox and WebKit. The badge above reports the actual main-branch workflow;
 [CI evidence](CI_VALIDATION_REPORT.md) distinguishes baseline passes from subsequent runs.
 
-**Try locally:** `docker compose up --build`, then open http://127.0.0.1:8090 and load the
-sample corpus. This command was exercised by GitHub's container job. See [quick start](#run-locally),
-[demo steps](DEMO_VERIFICATION.md), [CI evidence](CI_VALIDATION_REPORT.md) and
-[publication status](FINAL_GITHUB_STATUS.md) and [ownership protection](REPOSITORY_PROTECTION.md).
-There is no public hosted backend.
+**Try locally with Docker.** The [quick start](#run-locally) walks through loading the sample
+documents and running your first search. The app runs on your machine at `http://127.0.0.1:8090`.
 
 ```mermaid
 flowchart LR
@@ -35,7 +32,37 @@ relevance reference only.
 
 ## Run locally
 
-Requires Java 21, Maven 3.9.x, Node.js 24/npm. Python 3.12+ is used for metric reports.
+### Docker quick start
+
+Install and start [Docker with Compose v2](https://docs.docker.com/compose/install/).
+Docker builds the Java backend and web frontend inside containers.
+
+1. [Download the ZIP](https://github.com/Ricoo05/searchforge-x/archive/refs/heads/main.zip) and
+   extract it, or clone the public repository with `git clone https://github.com/Ricoo05/searchforge-x.git`.
+   Open a terminal in the folder containing `compose.yaml`.
+2. Start the coordinator and its three workers. The first run downloads base images and build
+   dependencies. The command returns when the services are healthy.
+
+   ```sh
+   docker compose up --build -d --wait
+   ```
+
+3. Open [the local demo](http://127.0.0.1:8090). Select **Document studio**, click **Load sample corpus**,
+   and wait for **INDEXING COMPLETE**. This loads six documents into IDs 1–6 and replaces any existing
+   documents at those IDs.
+4. Select **Search explorer**, enter `"inverted index"` with the quotes, and click **Run search**.
+   The results should include **How an inverted index works** with a BM25 score. Select a worker
+   in the cluster view to inspect its shard.
+
+Run `docker compose down` in the same folder when finished. The Docker volumes retain your index
+between runs. If startup fails, check that Docker is running and ports `8090`–`8093` are free. Use
+`docker compose ps` and `docker compose logs` to check the services. The
+[GitHub container job](https://github.com/Ricoo05/searchforge-x/actions/workflows/ci.yml) runs this
+startup command and exercises the browser against the running backend.
+
+### Run from source
+
+Install Java 21, Maven 3.9.x, and Node.js 24 with npm. Python 3.12+ is used for metric reports.
 
 ```powershell
 ./scripts/build.ps1
@@ -124,9 +151,9 @@ The project requirements are retained in REQUIREMENTS.md.
 
 ## Important remaining verification
 
-Docker/WSL are absent on this machine. GitHub Actions executed successfully on Windows,
-Ubuntu and Docker, including Compose startup, worker loss and recovery. See CHECKPOINT.md
-for the exact tested revision and retained evidence. The following limits remain.
+GitHub Actions runs tests on Windows and Ubuntu and checks Compose startup, worker loss,
+and recovery. See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?query=branch%3Amain)
+for the current results.
 
 The engine uses full rebuilds, memory-heavy postings and a 256 MiB segment limit. There is
 no replication, global ingestion transaction, authentication, TLS, or power-loss guarantee.
