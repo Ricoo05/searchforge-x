@@ -16,6 +16,10 @@ Verified all 8 GitHub Actions jobs passed on rewritten main at `74af66659eac7f72
 The [Java correctness workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50675430895) passed all 5 jobs.
 The [CodeQL workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50675430897) passed all 3 analyses.
 
+Dependency maintenance combines updates to Maven plugins, JUnit, GitHub Actions, and frontend test tooling.
+The 11 upstream PRs are recorded in the integration commit history.
+See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?query=branch%3Amain) for current verification.
+
 ## Done
 
 Implemented positional indexing, Boolean and phrase queries, BM25 ranking, persistent index generations, partial results on worker failure, and an interactive cluster view.
