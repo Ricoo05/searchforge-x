@@ -12,7 +12,9 @@ Java 21 and Maven for the coordinator, worker processes, and JUnit tests. The `w
 
 Run `docker compose up --build`, open http://127.0.0.1:8090, and load the sample corpus. To build the frontend and run Maven verification, run `npm ci --prefix web`, `npm run build --prefix web`, then `mvn clean verify`.
 
-Verified 8 of 8 GitHub Actions jobs passed on November 16, 2026, at commit `34eb660f3a324c1cf1b3b906bd8b33959d524826`: 5 [Java correctness jobs](https://github.com/Ricoo05/searchforge-x/actions/runs/43873025966) and 3 [CodeQL analyses](https://github.com/Ricoo05/searchforge-x/actions/runs/43868993985).
+Verified all 8 GitHub Actions jobs passed on commit `5e74eaac491f6872f37e6d7832838759637c4b19`.
+The [Java correctness workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50673511981) passed all 5 jobs, including Docker, browser tests, and image scanning.
+The [CodeQL workflow](https://github.com/Ricoo05/searchforge-x/actions/runs/50673512038) passed all 3 analyses.
 
 ## Done
 
