@@ -22,6 +22,6 @@ values in offset, limit and timeoutMillis.
 
 A clean local Java 21 Maven verify passed all 32 Java tests with zero skips. Existing
 corruption, process-crash, concurrency and distributed tests remain enabled. See
-[evidence](evidence/quality/numeric-and-generation-regressions.json) for observed
+[evidence](../evidence/quality/numeric-and-generation-regressions.json) for observed
 before/after results. GitHub's live main-branch checks report remote validation for
 this follow-up; the older reports continue to describe their specified revisions.

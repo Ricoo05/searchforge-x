@@ -19,7 +19,6 @@ FINOS-Core was not changed. No paid service or public backend was deployed.
 | Anonymous clean clone | PASS with network caveat | CLEAN_CLONE_VERIFICATION.md |
 | Public repository/license | PASS | Anonymous API checks and LICENSE |
 | Original-repository protection | PASS within scope | Sole writer is owner; review/CI/force-push rules verified |
-| Recruiter source-review readiness | PASS within portfolio scope | RECRUITER_REVIEW.md; personal competence unassessed |
 
 No production-readiness, account-compromise immunity, zero-vulnerability or hiring guarantee
 is claimed. Public forks/copies remain possible. Additional security, formatting and browser/accessibility checks are documented in
