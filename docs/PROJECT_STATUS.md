@@ -10,7 +10,7 @@ Java 21 and Maven for the coordinator, worker processes, and JUnit tests. The `w
 
 ## How to run and test
 
-Run `docker compose up --build -d --wait`, open http://127.0.0.1:8090, and follow the [README quick start](README.md#docker-quick-start) to load and search the sample corpus. To build the frontend and run Maven verification, run `npm ci --prefix web`, `npm run build --prefix web`, then `mvn clean verify`.
+Run `docker compose up --build -d --wait`, open http://127.0.0.1:8090, and follow the [README quick start](../README.md#docker-quick-start) to load and search the sample corpus. To build the frontend and run Maven verification, run `npm ci --prefix web`, `npm run build --prefix web`, then `mvn clean verify`.
 Verified without signing in that the [public repository](https://github.com/Ricoo05/searchforge-x) and README open, HTTPS cloning works, and the ZIP contains the Docker build files.
 
 All 8 GitHub Actions checks passed on main at [`bed65ae`](https://github.com/Ricoo05/searchforge-x/commit/bed65aec36999de584a05820ba79c3ad498efd27).

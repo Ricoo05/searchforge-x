@@ -19,7 +19,7 @@ Verified application/test/workflow revision: `92b43cd`.
   Code-owner review, conversation resolution and force-push/deletion restrictions remain.
 
 Machine-readable job/step results and image severity counts are retained in
-[evidence/quality/verified-checks-92b43cd.json](evidence/quality/verified-checks-92b43cd.json).
+[evidence/quality/verified-checks-92b43cd.json](../evidence/quality/verified-checks-92b43cd.json).
 Subsequent documentation-only commits are validated by the live main-branch workflows;
 these historical run links continue to identify the exact tested application revision.
 

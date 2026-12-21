@@ -7,7 +7,7 @@ postings and BM25 through three actual worker processes to ranked, explicitly la
 Stack: Java 21, React/TypeScript, Three.js, Docker Compose. No hosted search engine handles retrieval.
 The repository is public and MIT-licensed. Local validation passes 32 Java, five Python and
 42 real-backend browser tests across Chromium, Firefox and WebKit. The badge above reports the actual main-branch workflow;
-[CI evidence](CI_VALIDATION_REPORT.md) distinguishes baseline passes from subsequent runs.
+[CI evidence](docs/CI_VALIDATION_REPORT.md) distinguishes baseline passes from subsequent runs.
 
 **Try locally with Docker.** The [quick start](#run-locally) walks through loading the sample
 documents and running your first search. The app runs on your machine at `http://127.0.0.1:8090`.
@@ -90,7 +90,7 @@ telemetry. Reduced motion and a WebGL fallback preserve the search workflow. The
 studio routes stable-ID updates; sample loading replaces IDs 1–6 with six original documents.
 
 The presentation uses a compact paper/charcoal/copper design system, an editorial result
-list and an instrument-style diagnostics rail. UI_UX_TRANSFORMATION_REPORT.md records the
+list and an instrument-style diagnostics rail. [UI_UX_TRANSFORMATION_REPORT.md](docs/UI_UX_TRANSFORMATION_REPORT.md) records the
 audit, preservation checks, independent reviews, responsive evidence and verification limits.
 
 For a terminal-only demonstration: `./scripts/demo-cluster.ps1`. For the tiny in-memory
@@ -110,14 +110,14 @@ demo: `java -jar target/searchforge-x-0.1.0-SNAPSHOT.jar`.
 
 ## Verification and measurements
 
-Latest Java suite: 30 passed, 0 failed/errors/skipped. Python evaluator: 2 passed.
+`mvn test` runs 32 Java tests and `pytest scripts` runs 5 Python tests. All passed, with none skipped, on 21 December 2026.
 Real subprocess tests cover mid-segment/mid-manifest writes, force/publication boundaries,
 recovery interruption, cleanup, worker loss/restart and compatible sharded rankings.
 One shutdown race was found, fixed and strengthened with 100 regression repetitions.
-See RELIABILITY_TESTS.md and retained raw evidence.
+See [RELIABILITY_TESTS.md](docs/RELIABILITY_TESTS.md) and retained raw evidence.
 
-The final browser regression passed 18 checks, including both screens at 1440, 1280, 1024,
-768, 390 and 320 CSS pixels. Real worker/coordinator failures exercised partial, failed and
+The browser suite has 14 checks, each run in Chromium, Firefox and WebKit, for 42 runs in all.
+They include both screens at 1440, 1280, 1024, 768, 390 and 320 CSS pixels. Real worker/coordinator failures exercised partial, failed and
 uncertain-write states. Final axe observations report zero violations and zero incomplete
 rules in the sampled screens; this is not a full accessibility certification. Six original
 production queries and the original seven-document corpus/generations remain unchanged.
@@ -132,22 +132,22 @@ SciFact relevance evaluation: 5,183 documents and 300 BEIR queries. SearchForge 
 was 0.661676, versus 0.661084 for the independently run Lucene BM25 reference. Tiny differences
 are not a superiority claim. Raw runs, per-query metrics, hashes and permissions are retained.
 
-Reproduction and limits: BENCHMARKS.md and DATA_PROVENANCE.md. No paid infrastructure or
+Reproduction and limits: [BENCHMARKS.md](docs/BENCHMARKS.md) and [DATA_PROVENANCE.md](docs/DATA_PROVENANCE.md). No paid infrastructure or
 public hosting is involved. The public source repository is
 [Ricoo05/searchforge-x](https://github.com/Ricoo05/searchforge-x). Windows, Ubuntu and Docker
 CI passed on application/test commit b6f22ec, including the new browser and security jobs;
-evidence and scope are recorded in CI_VALIDATION_REPORT.md.
+evidence and scope are recorded in [CI_VALIDATION_REPORT.md](docs/CI_VALIDATION_REPORT.md).
 
 ## Read the design and learn it
 
-ARCHITECTURE.md explains boundaries; ALGORITHMS.md explains retrieval; STORAGE_ENGINE.md
-and DISTRIBUTED_SYSTEM.md state the exact consistency/recovery contracts. TRADEOFFS.md,
-KNOWN_LIMITATIONS.md and ENGINEERING_ASSESSMENT.md provide the skeptical assessment.
+[ARCHITECTURE.md](docs/ARCHITECTURE.md) explains boundaries; [ALGORITHMS.md](docs/ALGORITHMS.md) explains retrieval; [STORAGE_ENGINE.md](docs/STORAGE_ENGINE.md)
+and [DISTRIBUTED_SYSTEM.md](docs/DISTRIBUTED_SYSTEM.md) state the exact consistency/recovery contracts. [TRADEOFFS.md](docs/TRADEOFFS.md),
+[KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) and [ENGINEERING_ASSESSMENT.md](docs/ENGINEERING_ASSESSMENT.md) provide the skeptical assessment.
 
-Begin with JAVA_PREREQUISITES.md and DSA_CONCEPTS.md, then LEARNING_ROADMAP.md and
-BUILD_IT_YOURSELF.md. INTERVIEW_GUIDE.md requires actual independent attempts;
-RESUME_EVIDENCE.md contains three evidence-backed candidate bullets.
-The project requirements are retained in REQUIREMENTS.md.
+Begin with [JAVA_PREREQUISITES.md](docs/JAVA_PREREQUISITES.md) and [DSA_CONCEPTS.md](docs/DSA_CONCEPTS.md), then [LEARNING_ROADMAP.md](docs/LEARNING_ROADMAP.md) and
+[BUILD_IT_YOURSELF.md](docs/BUILD_IT_YOURSELF.md). [INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md) requires actual independent attempts;
+[RESUME_EVIDENCE.md](docs/RESUME_EVIDENCE.md) contains three evidence-backed candidate bullets.
+The project requirements are retained in [REQUIREMENTS.md](docs/REQUIREMENTS.md).
 
 ## Important remaining verification
 
@@ -162,7 +162,7 @@ process-crash recovery is narrower than general fault tolerance or production re
 
 ## Security and quality automation
 
-See [quality gates](QUALITY_CHECKS.md) and [executed validation](QUALITY_VALIDATION.md)
+See [quality gates](docs/QUALITY_CHECKS.md) and [executed validation](docs/QUALITY_VALIDATION.md)
 for CodeQL, image scanning, formatting and cross-browser accessibility checks.
 
-Recent correctness fixes and regression evidence: [DEFECT_FIXES.md](DEFECT_FIXES.md).
+Recent correctness fixes and regression evidence: [DEFECT_FIXES.md](docs/DEFECT_FIXES.md).

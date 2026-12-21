@@ -43,7 +43,7 @@ document baseline/optimized medians were approximately 610 MB/1,029 MB. They are
 retained-index size nor peak process RSS, and do not support a memory-reduction claim.
 One-million-document experiments were not attempted within the chosen resource budget.
 
-![Measured benchmark comparison](evidence/benchmarks/comparison.png)
+![Measured benchmark comparison](../evidence/benchmarks/comparison.png)
 
 ## Profile and optimization
 
