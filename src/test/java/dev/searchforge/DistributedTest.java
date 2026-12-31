@@ -712,6 +712,22 @@ class DistributedTest {
                 .get("status"));
         a.process.destroyForcibly().waitFor();
         placement(client, leader, bb, cc);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+          var writes = new ArrayList<Future<Map>>();
+          for (long id : List.of(6L, 9L, 12L)) {
+            writes.add(
+                pool.submit(
+                    () ->
+                        post(
+                            client,
+                            leader.uri,
+                            "/ingest",
+                            new Protocol.Batch(List.of(new Document(id, "concurrent")), Set.of()),
+                            Map.class)));
+          }
+          for (var task : writes) assertEquals("COMPLETE", task.get().get("status"));
+        }
+
         assertEquals(
             "COMPLETE", post(client, leader.uri, "/ingest", write, Map.class).get("status"));
         assertEquals(
@@ -729,7 +745,15 @@ class DistributedTest {
         var result = post(client, leader.uri, "/search", query, Protocol.DistributedResult.class);
         assertEquals("COMPLETE", result.status());
         assertEquals(1, result.totalHits());
-        assertEquals(2L, result.generations().get(0));
+        assertEquals(5L, result.generations().get(0));
+        var after =
+            post(
+                client,
+                leader.uri,
+                "/search",
+                new Protocol.QueryRequest("concurrent", 0, 10, 5000),
+                Protocol.DistributedResult.class);
+        assertEquals(3, after.totalHits());
         assertEquals("FAILED", post(client, leader.uri, "/ingest", write, Map.class).get("status"));
         returning.process.destroyForcibly().waitFor();
         placement(client, leader);

@@ -152,9 +152,8 @@ final class ManagedCluster implements AutoCloseable {
         for (int j = 0; j < order.size() && owners.size() < 2; j++) {
           URI node = order.get((id + j) % order.size());
           var position = live.get(node).positions.get(id);
-          if (position != null
-              && (j < 2 ? catchUp(id, node, position) : position.equals(heads.get(id))))
-            owners.add(node);
+          // A divergent preferred copy must not strand a healthy, lagging spare.
+          if (position != null && catchUp(id, node, position)) owners.add(node);
         }
         next.add(new Route(heads.get(id), List.copyOf(owners)));
       }

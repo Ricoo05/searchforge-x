@@ -262,4 +262,17 @@ class StorageTest {
       assertEquals(1, e.search("old", 0, 5).totalHits());
     }
   }
+
+  @Test
+  void partitionIdentitySurvivesRestartAndRejectsReassignment() throws Exception {
+    try (var store = new GenerationStore(directory)) {
+      store.bindPartition("worker", 0, 3);
+    }
+    try (var store = new GenerationStore(directory)) {
+      store.bindPartition("worker", 0, 3);
+      assertThrows(IOException.class, () -> store.bindPartition("worker", 1, 3));
+      assertThrows(IOException.class, () -> store.bindPartition("worker", 0, 4));
+      assertThrows(IOException.class, () -> store.bindPartition("coordinator", 0, 3));
+    }
+  }
 }
