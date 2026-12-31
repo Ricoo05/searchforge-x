@@ -7,9 +7,12 @@ From a clean checkout with JDK 21, Maven 3.9.x and Python 3.12, run the followin
 ```sh
 mvn clean verify
 python scripts/managed_demo.py
+python scripts/managed_demo.py --stress
 ```
 
 The script starts three worker JVMs and a coordinator in a temporary directory with a random shared key and loopback ports. It inserts 30 documents, pins a search, kills the primary for shard 0 and waits for two healthy owners per partition. A replacement and a deletion then change the live ranking. The script verifies the original page, restarts the old worker, checks redistribution, kills and restarts the coordinator and verifies identical live results. Finally it kills two workers and checks read continuity and refusal of new writes. All children are disposable. Use `python scripts/flight_demo.py` for the original asynchronous follower, missing-shard and latency experiment.
+
+The optional `--stress` run starts four workers, stops two and issues 42 seeded batches with 504 total upserts and deletes. After each batch it compares every returned ID and document against a Python dictionary. It then brings the first two workers back, waits for catch-up across multiple placement passes and stops the two workers that served the writes. The replacement pair must reproduce the exact BM25 response and the independently computed cosine ordering.
 
 ## Start a persistent cluster
 

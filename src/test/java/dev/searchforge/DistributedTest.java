@@ -808,4 +808,21 @@ class DistributedTest {
       assertEquals(2, partial.page().candidates());
     }
   }
+
+  @Test
+  void serverSerializationFailureIsNotReportedAsBadClientInput() throws Exception {
+    try (var server = new JsonServer("127.0.0.1", 0);
+        var client = HttpClient.newHttpClient()) {
+      server.post("/test", Map.class, ignored -> new Object());
+      server.start();
+      var request =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/test"))
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString("{}"))
+              .build();
+      var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(500, response.statusCode());
+      assertTrue(response.body().contains("Response serialization failed"));
+    }
+  }
 }

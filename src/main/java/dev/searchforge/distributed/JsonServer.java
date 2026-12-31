@@ -72,23 +72,32 @@ public final class JsonServer implements AutoCloseable {
               respond(exchange, 413, Map.of("error", "Request exceeds size limit"));
               return;
             }
+            Object result;
             try {
               T request = Protocol.JSON.readValue(body, type);
               if (request == null) throw new IllegalArgumentException("Null request");
-              respond(exchange, 200, handler.handle(request));
+              result = handler.handle(request);
             } catch (com.fasterxml.jackson.core.JsonProcessingException
                 | IllegalArgumentException ex) {
               respond(exchange, 400, Map.of("error", "Invalid request"));
+              return;
             } catch (RejectedExecutionException ex) {
               respond(exchange, 503, Map.of("error", "Worker overloaded"));
+              return;
             } catch (IllegalStateException ex) {
               respond(exchange, 409, Map.of("error", "Snapshot unavailable; retry query"));
+              return;
             } catch (TimeoutException ex) {
               respond(exchange, 504, Map.of("error", "Deadline exceeded"));
+              return;
             } catch (Exception ex) {
               System.err.println("request_error type=" + ex.getClass().getSimpleName());
               respond(exchange, 500, Map.of("error", "Request failed"));
+              return;
             }
+            // A caller can cancel an unused replica RPC. A failed socket write must
+            // close the exchange, never attempt a second response on the same stream.
+            respond(exchange, 200, result);
           }
         });
   }
@@ -146,7 +155,13 @@ public final class JsonServer implements AutoCloseable {
   }
 
   private static void respond(HttpExchange exchange, int status, Object value) throws IOException {
-    byte[] bytes = Protocol.JSON.writeValueAsBytes(value);
+    byte[] bytes;
+    try {
+      bytes = Protocol.JSON.writeValueAsBytes(value);
+    } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+      status = 500;
+      bytes = Protocol.JSON.writeValueAsBytes(Map.of("error", "Response serialization failed"));
+    }
     exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
     exchange.sendResponseHeaders(status, bytes.length);
     exchange.getResponseBody().write(bytes);
