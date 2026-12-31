@@ -1,0 +1,18 @@
+{
+  "initial": {
+    "bySeverity": {
+      "LOW": 12,
+      "MEDIUM": 181
+    },
+    "distinctAdvisories": 87,
+    "withFixedVersion": 118
+  },
+  "patchedRuntime": {
+    "bySeverity": {
+      "LOW": 11,
+      "MEDIUM": 64
+    },
+    "distinctAdvisories": 32,
+    "withFixedVersion": 0
+  }
+}

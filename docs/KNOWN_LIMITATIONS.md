@@ -9,19 +9,20 @@ retained records since the last checkpoint. Checkpoints and segments must each f
 Compaction is explicit. Crash tests cover process termination, with no power-loss, kernel-crash,
 network-filesystem or actual disk-exhaustion guarantee.
 
-Shards use static modulo routing. Optional followers pull asynchronously and serve reads only
-at verified revisions. There is no automatic write promotion, shard migration, global snapshot
-transaction or exactly-once delivery. A write without acknowledgment may have committed.
+IDs map to fixed logical partitions. Default followers pull asynchronously and serve reads only
+at verified revisions. [Managed mode](MANAGED_AND_HYBRID.md) moves serving roles among
+configured workers. It requires one durable coordinator and retains the entire log.
+There is no coordinator election, global snapshot transaction or exactly-once delivery. A write without acknowledgment may have committed.
 Scoring can fail if a requested view has been evicted. Check PARTIAL and FAILED even on HTTP 200.
 
 Queries: no NOT, escaping, prefix, wildcard, field queries, spelling correction, stemming
-or semantic retrieval. Stop-word-filtered phrases only enforce retained terms and gaps.
+or built-in neural model. Hybrid search accepts caller-supplied embeddings or uses spelling similarity. Stop-word-filtered phrases only enforce retained terms and gaps.
 Local page window is capped at 10,000; the distributed page window is capped at 1,000.
 Independent live searches can skip or repeat results during ingestion. Recorded windows expire
 after ten minutes at most and can be evicted sooner. Coordinator restart loses all tokens. Returned distributed snippets
 are a leading 512-code-point excerpt, not query-centered highlighted passages.
 
-Operations: no TLS/authentication; host loopback only by default. See FLIGHT_VERIFICATION.md for the tested Linux and container configurations. No application hosting is deployed.
+Operations lack built-in TLS and public API authentication. Managed replication uses a shared key. Services bind to host loopback only by default. See FLIGHT_VERIFICATION.md for the tested Linux and container configurations. No application hosting is deployed.
 The caller must not expose worker/admin ports publicly. Single writer ownership relies on
 local filesystem locks. Administrator paths and configured worker endpoints are trusted.
 

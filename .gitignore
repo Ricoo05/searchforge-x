@@ -13,3 +13,5 @@
 /datasets/
 /web/test-results/
 /web/playwright-report/
+
+/managed-data/

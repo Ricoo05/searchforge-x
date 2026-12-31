@@ -1,5 +1,7 @@
 # Engineering checkpoint — 2026-11-02 IST
 
+This is a historical checkpoint. See [the managed shard and hybrid release](UPGRADE_VERIFICATION.md) for current capabilities.
+
 Milestones 1–3: custom search, persistent full generations and real three-worker search
 are implemented and locally tested. The final core test suite has 29 methods passing,
 zero failures/errors/skips. Some methods run many scenarios, not just one assertion.
