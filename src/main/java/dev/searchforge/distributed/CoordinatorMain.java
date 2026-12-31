@@ -31,6 +31,7 @@ public final class CoordinatorMain {
     server.post("/record", Protocol.QueryRequest.class, recorder::record);
     server.post("/page", FlightRecorder.Page.class, recorder::page);
     server.post("/replay", FlightRecorder.Replay.class, recorder::replay);
+    server.post("/hybrid", dev.searchforge.query.Hybrid.Request.class, coordinator::hybrid);
     server.post("/search", Protocol.QueryRequest.class, coordinator::search);
     server.post("/ingest", Protocol.Batch.class, coordinator::ingest);
     server.post("/diagnostics", Map.class, ignored -> coordinator.diagnostics());

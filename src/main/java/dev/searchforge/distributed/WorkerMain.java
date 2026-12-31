@@ -86,29 +86,20 @@ public final class WorkerMain {
       java.util.function.Supplier<String> role) {
     server.post(
         prefix + "/stats", Protocol.StatsRequest.class, request -> state.stats(request, replica));
+    server.post(
+        prefix + "/vector",
+        Protocol.VectorQuery.class,
+        r -> run(queries, r.timeoutMillis(), () -> state.vector(r, replica)));
     for (String path : List.of("/search", "/rank", "/explain")) {
       server.post(
           prefix + path,
           Protocol.ShardQuery.class,
           request -> {
-            if (request.timeoutMillis() < 1 || request.timeoutMillis() > 30000)
-              throw new IllegalArgumentException("Invalid timeout");
-            var future =
-                queries.submit(
-                    () ->
-                        state.rank(
-                            request, path.equals("/search"), path.equals("/explain"), replica),
-                    Duration.ofMillis(request.timeoutMillis()));
-            try {
-              return future.get();
-            } catch (ExecutionException ex) {
-              if (ex.getCause() instanceof Exception cause) throw cause;
-              throw ex;
-            } catch (InterruptedException ex) {
-              future.cancel(true);
-              Thread.currentThread().interrupt();
-              throw ex;
-            }
+            return run(
+                queries,
+                request.timeoutMillis(),
+                () ->
+                    state.rank(request, path.equals("/search"), path.equals("/explain"), replica));
           });
     }
     server.post(
@@ -135,5 +126,21 @@ public final class WorkerMain {
               "tokens",
               snapshot.totalLength());
         });
+  }
+
+  private static Object run(QueryExecutor queries, int timeout, Callable<Object> task)
+      throws Exception {
+    if (timeout < 1 || timeout > 30000) throw new IllegalArgumentException("Invalid timeout");
+    var future = queries.submit(task, Duration.ofMillis(timeout));
+    try {
+      return future.get();
+    } catch (ExecutionException ex) {
+      if (ex.getCause() instanceof Exception cause) throw cause;
+      throw ex;
+    } catch (InterruptedException ex) {
+      future.cancel(true);
+      Thread.currentThread().interrupt();
+      throw ex;
+    }
   }
 }

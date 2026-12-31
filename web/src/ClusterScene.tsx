@@ -18,6 +18,7 @@ export default function ClusterScene(props: Props) {
   const invalidate = useRef<(() => void) | null>(null);
   const [unavailable, setUnavailable] = useState(false);
   latest.current = props;
+  const count = props.workers.length || 3;
   useEffect(() => {
     const element = mount.current!;
     let renderer: THREE.WebGLRenderer;
@@ -99,11 +100,21 @@ export default function ClusterScene(props: Props) {
     );
     anchor.position.y = -0.83;
     world.add(anchor);
-    const positions = [
-      new THREE.Vector3(-2.8, 0, 1.45),
-      new THREE.Vector3(2.65, 0, 1.5),
-      new THREE.Vector3(0.1, 0, -2.8),
-    ];
+    const positions =
+      count === 3
+        ? [
+            new THREE.Vector3(-2.8, 0, 1.45),
+            new THREE.Vector3(2.65, 0, 1.5),
+            new THREE.Vector3(0.1, 0, -2.8),
+          ]
+        : Array.from({ length: count }, (_, i) => {
+            const theta = (2 * Math.PI * i) / count;
+            return new THREE.Vector3(
+              Math.sin(theta) * 3,
+              0,
+              Math.cos(theta) * 3,
+            );
+          });
     const nodes: THREE.Group[] = [],
       lights: THREE.MeshBasicMaterial[] = [],
       bodies: THREE.MeshStandardMaterial[] = [];
@@ -111,6 +122,7 @@ export default function ClusterScene(props: Props) {
     positions.forEach((position, shard) => {
       const group = new THREE.Group();
       group.position.copy(position);
+      group.scale.setScalar(Math.min(1, 8 / count));
       world.add(group);
       nodes.push(group);
       const body = new THREE.MeshStandardMaterial({
@@ -340,7 +352,7 @@ export default function ClusterScene(props: Props) {
       renderer.dispose();
       element.replaceChildren();
     };
-  }, []);
+  }, [count]);
   useEffect(() => {
     invalidate.current?.();
   }, [props.workers, props.active, props.selected, props.paused, props.online]);

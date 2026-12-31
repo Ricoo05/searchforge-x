@@ -1,6 +1,7 @@
 package dev.searchforge.distributed;
 
 import dev.searchforge.node.QueryExecutor;
+import dev.searchforge.query.Hybrid;
 import dev.searchforge.query.Search;
 import java.io.IOException;
 import java.net.URI;
@@ -80,6 +81,90 @@ public final class Coordinator implements AutoCloseable {
   public Protocol.DistributedResult search(Protocol.QueryRequest request)
       throws InterruptedException {
     return execute(request, false).result();
+  }
+
+  /** Both candidate lists must refer to exactly the same shard versions. */
+  public Protocol.HybridResult hybrid(Hybrid.Request request) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(request.timeoutMillis());
+    var lexical =
+        execute(
+            new Protocol.QueryRequest(request.query(), 0, request.depth(), request.timeoutMillis()),
+            false);
+    var base = lexical.result();
+    var missing = new TreeSet<>(base.missingShards());
+    if (base.status().equals("FAILED")) return hybridFailure(request, missing);
+    if (!admission.tryAcquire()) throw new RejectedExecutionException("Coordinator overloaded");
+    var tasks = new TreeMap<Integer, CompletableFuture<Protocol.Ranked>>();
+    try {
+      var placement = endpoints();
+      if (request.vectorWeight() > 0)
+        for (var entry : lexical.versions().entrySet()) {
+          int id = entry.getKey();
+          var version = entry.getValue();
+          boolean copy = version.source().equals("replica");
+          URI target = copy ? placement.backups.get(id) : placement.primaries.get(id);
+          int remaining =
+              (int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
+          tasks.put(
+              id,
+              call(
+                  target,
+                  "/vector",
+                  new Protocol.VectorQuery(
+                      request, version.generation(), version.revision(), remaining),
+                  Protocol.Ranked.class,
+                  deadline));
+        }
+      var vectors = new ArrayList<Search.Hit>();
+      var seen = new HashSet<Long>();
+      for (var entry : tasks.entrySet()) {
+        int id = entry.getKey();
+        var version = lexical.versions().get(id);
+        try {
+          var reply = entry.getValue().get();
+          var result = reply.result();
+          if (reply.shard() != id
+              || reply.shards() != workers.size()
+              || reply.replica() != version.source().equals("replica")
+              || !version.revision().equals(reply.revision())
+              || result.generation() != version.generation()
+              || result.totalHits() < 0
+              || result.totalHits() > lexical.statistics().documents()
+              || result.hits().size() != Math.min(request.depth(), result.totalHits()))
+            throw new IOException("Invalid vector response");
+          Search.Hit prior = null;
+          for (var hit : result.hits()) {
+            if (hit.id() <= 0
+                || hit.id() % workers.size() != id
+                || !seen.add(hit.id())
+                || hit.document() == null
+                || hit.document().id() != hit.id()
+                || !Double.isFinite(hit.score())
+                || Math.abs(hit.score()) > 1
+                || (prior != null && Search.BEST_FIRST.compare(prior, hit) > 0))
+              throw new IOException("Invalid vector hit");
+            prior = hit;
+            vectors.add(hit);
+          }
+        } catch (ExecutionException | CancellationException | IOException failure) {
+          missing.add(id);
+          return hybridFailure(request, missing);
+        }
+      }
+      vectors.sort(Search.BEST_FIRST);
+      var page = Hybrid.fuse(request, base.hits(), vectors);
+      if (System.nanoTime() > deadline) return hybridFailure(request, missing);
+      return new Protocol.HybridResult(
+          base.status(), base.missingShards(), lexical.versions(), request.depth(), page);
+    } finally {
+      tasks.values().forEach(task -> task.cancel(true));
+      admission.release();
+    }
+  }
+
+  private static Protocol.HybridResult hybridFailure(Hybrid.Request request, Set<Integer> missing) {
+    return new Protocol.HybridResult(
+        "FAILED", List.copyOf(missing), Map.of(), request.depth(), new Hybrid.Page(0, List.of()));
   }
 
   FlightRecorder.Frame capture(Protocol.QueryRequest request) throws InterruptedException {

@@ -13,6 +13,7 @@ export default defineConfig(({ mode }) => ({
                 if (
                   [
                     '/search',
+                    '/hybrid',
                     '/record',
                     '/page',
                     '/replay',
@@ -33,6 +34,7 @@ export default defineConfig(({ mode }) => ({
     port: 5274,
     strictPort: true,
     proxy: {
+      '/hybrid': 'http://127.0.0.1:8290',
       '/record': 'http://127.0.0.1:8290',
       '/replay': 'http://127.0.0.1:8290',
       '/page': 'http://127.0.0.1:8290',

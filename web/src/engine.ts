@@ -95,7 +95,7 @@ export const samples: DocumentInput[] = [
     text: 'Delta encoding stores gaps between document IDs. Variable-length integers reduce the bytes needed for small gaps in posting lists.',
   },
 ];
-async function post<T>(
+export async function post<T>(
   path: string,
   body: unknown,
   timeout = 12000,

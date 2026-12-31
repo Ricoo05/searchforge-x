@@ -4,6 +4,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      '/hybrid': 'http://127.0.0.1:8090',
       '/record': 'http://127.0.0.1:8090',
       '/replay': 'http://127.0.0.1:8090',
       '/page': 'http://127.0.0.1:8090',

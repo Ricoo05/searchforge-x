@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.searchforge.distributed.*;
 import dev.searchforge.index.Document;
 import dev.searchforge.node.SearchEngine;
+import dev.searchforge.query.Hybrid;
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
@@ -736,6 +737,51 @@ class DistributedTest {
             "FAILED",
             post(client, leader.uri, "/search", query, Protocol.DistributedResult.class).status());
       }
+    }
+  }
+
+  @Test
+  void hybridUsesGlobalRanksAndTracksCoverageAcrossRealWorkers() throws Exception {
+    try (var a = worker(0, 0);
+        var b = worker(1, 0);
+        var c = worker(2, 0);
+        var coordinator =
+            start(
+                "hybrid",
+                CoordinatorMain.class,
+                "0",
+                directory.resolve("hybrid.ready").toString(),
+                a.uri.toString(),
+                b.uri.toString(),
+                c.uri.toString());
+        var client = HttpClient.newHttpClient()) {
+      var docs =
+          List.of(
+              new Document(1, "fox", Map.of("sfx.vector", "0,1")),
+              new Document(2, "vulpine", Map.of("sfx.vector", "1,0")),
+              new Document(3, "fox", Map.of("sfx.vector", "0.8,0.2")));
+      post(client, coordinator.uri, "/ingest", new Protocol.Batch(docs, Set.of()), Map.class);
+      var req = new Hybrid.Request("fox", List.of(1.0, 0.0), 0.8, 3, 0, 3, 5000);
+      var report = post(client, coordinator.uri, "/hybrid", req, Protocol.HybridResult.class);
+      assertEquals("COMPLETE", report.status());
+      assertEquals(3, report.versions().size());
+      var hits = report.page().hits();
+      assertEquals(List.of(3L, 1L, 2L), hits.stream().map(Hybrid.Hit::id).toList());
+      assertEquals(1, hits.get(2).vectorRank());
+      assertEquals(0, hits.get(2).bm25Rank());
+      assertEquals(1, hits.get(1).bm25Rank());
+      assertEquals(2, hits.getFirst().vectorRank());
+      var page = new Hybrid.Request("fox", List.of(1.0, 0.0), 0.8, 3, 1, 2, 5000);
+      assertEquals(
+          hits.subList(1, 3),
+          post(client, coordinator.uri, "/hybrid", page, Protocol.HybridResult.class)
+              .page()
+              .hits());
+      c.process.destroyForcibly().waitFor();
+      var partial = post(client, coordinator.uri, "/hybrid", req, Protocol.HybridResult.class);
+      assertEquals("PARTIAL", partial.status());
+      assertEquals(List.of(2), partial.missingShards());
+      assertEquals(2, partial.page().candidates());
     }
   }
 }

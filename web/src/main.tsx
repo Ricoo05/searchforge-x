@@ -434,7 +434,13 @@ function App() {
                             <div className="result-body">
                               <div className="result-meta">
                                 <span>DOC {hit.id}</span>
-                                <span>SHARD {hit.id % 3}</span>
+                                <span>
+                                  SHARD{' '}
+                                  {hit.id %
+                                    (Object.keys(engine.result!.generations)
+                                      .length +
+                                      engine.result!.missingShards.length)}
+                                </span>
                                 <span className="score">
                                   BM25 {hit.score.toFixed(4)}
                                 </span>
@@ -607,7 +613,9 @@ function App() {
                         Routes to shard{' '}
                         {Number.isSafeInteger(Number(docId)) &&
                         Number(docId) > 0
-                          ? Number(docId) % 3
+                          ? engine.workers.length
+                            ? Number(docId) % engine.workers.length
+                            : '—'
                           : '—'}
                       </span>
                     </div>
@@ -705,7 +713,10 @@ function App() {
                   <span>Drag to orbit · Scroll to zoom · Select a worker</span>
                 </div>
                 <div className="scene-nodes">
-                  {[0, 1, 2].map((shard) => {
+                  {Array.from(
+                    { length: engine.workers.length || 3 },
+                    (_, i) => i,
+                  ).map((shard) => {
                     const worker = engine.workers.find(
                       (value) => value.shard === shard,
                     );
@@ -721,7 +732,7 @@ function App() {
                         <i
                           className={`state-dot ${worker?.status ?? 'unknown'}`}
                         />
-                        SHARD 0{shard}
+                        SHARD {String(shard).padStart(2, '0')}
                         <span>
                           {worker?.status === 'ready'
                             ? `${worker.documents} docs`
