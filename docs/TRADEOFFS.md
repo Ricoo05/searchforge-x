@@ -7,8 +7,12 @@
 - Startup reanalysis validates stored postings against documents and analyzer configuration.
   This adds startup time and memory. Checksums alone would not detect a validly checksummed
   semantic mismatch between those structures.
-- Atomic marker publication determines which log records to replay. Lack of directory fsync
-  prevents a power-loss durability claim. Tested process crashes are a narrower guarantee.
+- Atomic marker publication determines which log records to replay. Directory forces
+  add commit latency on supported platforms. Physical power loss remains untested.
+- [Managed placement](MANAGED_AND_HYBRID.md) allows worker replacement while adding two
+  durable copies per update, serialized log replay and a single coordinator dependency.
+- Exact cosine scan keeps the vector path inspectable and increases CPU cost per query.
+  The spelling-based hybrid scored below BM25 on SciFact. It remains opt-in.
 - Standard collections favor readable code and clear invariants. Boxed TreeMap postings
   have poor memory locality; measurements should guide an array/iterator redesign.
 - Shared statistics make shard scores comparable. Two network phases add overhead, and

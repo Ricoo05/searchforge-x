@@ -1,0 +1,34 @@
+Pinned {'1': 1, '0': 1}
+Live {'1': 2, '0': 21} first change ['LEFT_TOP_K', 'CORPUS_STATISTICS_CHANGED']
+Primary killed, replica served identical COMPLETE ranking
+Replica killed, live PARTIAL, missing shard 0, pinned page unchanged
+Recovered {'1': 2, '0': 21}
+{
+  "samples": 20,
+  "writeMs": {
+    "p50": 38.457,
+    "p95": 77.926,
+    "p99": 187.316
+  },
+  "writeStartThroughFirstSuccessfulReadMs": {
+    "p50": 109.185,
+    "p95": 194.833,
+    "p99": 293.3
+  },
+  "liveSearchMs": {
+    "p50": 64.487,
+    "p95": 116.313,
+    "p99": 164.176
+  },
+  "pageMs": {
+    "p50": 4.907,
+    "p95": 36.26,
+    "p99": 46.094
+  },
+  "identicalPinnedReads": 21,
+  "liveTop10Overlap": 9,
+  "liveUnchangedPositions": 9,
+  "failoverCoverage": 1.0,
+  "degradedCoverage": 0.5,
+  "restartThroughVerifiedReplayMs": 1603.452
+}

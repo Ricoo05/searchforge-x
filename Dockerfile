@@ -15,8 +15,7 @@ RUN mvn --batch-mode --no-transfer-progress clean verify || { cat target/surefir
 FROM eclipse-temurin:21-jre
 # Java runs directly, so the base image's Pebble supervisor is unused.
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --only-upgrade --no-install-recommends \
-       libc-bin libc-gconv-modules-extra libc6 locales login.defs passwd \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends --no-remove \
     && rm -f /usr/bin/pebble \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app

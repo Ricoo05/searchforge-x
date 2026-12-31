@@ -1,5 +1,8 @@
 # Distributed retrieval and read failover
 
+This page describes the default cluster. See [managed mode](MANAGED_AND_HYBRID.md)
+for automatic placement, two-copy acknowledgment and serving-primary promotion.
+
 By default three independent WorkerMain JVM processes own separate durable directories. IDs map
 to shards by `id % shardCount`; workers reject incorrectly routed ingestion. Assignment
 is static; changing shard counts requires explicit reindexing. CoordinatorMain is a

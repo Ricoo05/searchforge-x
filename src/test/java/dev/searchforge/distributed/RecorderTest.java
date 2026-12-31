@@ -108,4 +108,26 @@ class RecorderTest {
       assertThrows(IllegalStateException.class, () -> shard.rank(q, false, true, false));
     }
   }
+
+  @Test
+  void hybridRejectsSameGenerationWithUnrelatedVectorRevision() throws Exception {
+    try (var server = new JsonServer("127.0.0.1", 0);
+        var coordinator = new Coordinator(List.of(uri(server)))) {
+      stats(server, false);
+      var empty = new Search.Result(1, 0, List.of());
+      server.post(
+          "/rank", ShardQuery.class, r -> new Ranked(0, 1, REV, 10, false, empty, Map.of()));
+      server.post(
+          "/vector",
+          VectorQuery.class,
+          r -> new Ranked(0, 1, "b".repeat(64), 10, false, empty, Map.of()));
+      server.start();
+      var result =
+          coordinator.hybrid(
+              new dev.searchforge.query.Hybrid.Request("fox", List.of(), 0.5, 10, 0, 5, 5000));
+      assertEquals("FAILED", result.status());
+      assertEquals(List.of(0), result.missingShards());
+      assertTrue(result.page().hits().isEmpty());
+    }
+  }
 }

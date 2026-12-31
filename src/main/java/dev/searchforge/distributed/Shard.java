@@ -83,14 +83,7 @@ final class Shard {
       if (!epoch.equals(request.epoch()) || request.generation() != v.index.generation())
         throw new IllegalStateException("Snapshot changed");
     } else {
-      v =
-          recent.stream()
-              .filter(
-                  candidate ->
-                      candidate.index.generation() == request.generation()
-                          && candidate.revision.equals(request.epoch()))
-              .findFirst()
-              .orElseThrow(IllegalStateException::new);
+      v = pinned(request.generation(), request.epoch());
     }
     var index = v.index;
     var result =
@@ -117,20 +110,44 @@ final class Shard {
                 HexFormat.of().formatHex(SegmentCodec.digest(content)),
                 tf));
       }
-      String title = prefix(doc.metadata().getOrDefault("title", ""), 128);
-      snippets.add(
-          new Search.Hit(
-              doc.id(),
-              hit.score(),
-              new Document(
-                  doc.id(),
-                  prefix(doc.text(), 512),
-                  title.isEmpty() ? Map.of() : Map.of("title", title))));
+      snippets.add(snippet(hit));
     }
     var page = new Search.Result(index.generation(), result.totalHits(), snippets);
     return legacy
         ? new Protocol.ShardResult(id, epoch, page)
         : new Protocol.Ranked(id, count, v.revision, v.visibleSinceMillis, replica, page, evidence);
+  }
+
+  private static Search.Hit snippet(Search.Hit hit) {
+    var doc = hit.document();
+    String title = prefix(doc.metadata().getOrDefault("title", ""), 128);
+    return new Search.Hit(
+        doc.id(),
+        hit.score(),
+        new Document(
+            doc.id(),
+            prefix(doc.text(), 512),
+            title.isEmpty() ? Map.of() : Map.of("title", title)));
+  }
+
+  private View pinned(long generation, String revision) {
+    return recent.stream()
+        .filter(v -> v.index.generation() == generation && v.revision.equals(revision))
+        .findFirst()
+        .orElseThrow(IllegalStateException::new);
+  }
+
+  Protocol.Ranked vector(Protocol.VectorQuery request, boolean replica) {
+    current();
+    var view = pinned(request.generation(), request.revision());
+    var result = Hybrid.nearest(view.index, request.request());
+    var snippets =
+        new Search.Result(
+            result.generation(),
+            result.totalHits(),
+            result.hits().stream().map(Shard::snippet).toList());
+    return new Protocol.Ranked(
+        id, count, view.revision, view.visibleSinceMillis, replica, snippets, Map.of());
   }
 
   private static String prefix(String text, int limit) {

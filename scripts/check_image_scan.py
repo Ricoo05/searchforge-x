@@ -1,5 +1,6 @@
 """Fail closed on missing reports and high/critical Trivy findings, including unfixed CVEs."""
 
+from collections import Counter
 import json
 import sys
 from pathlib import Path
@@ -16,8 +17,22 @@ def findings(report):
     ]
 
 
+def summary(report):
+    findings(report)
+    packages = [
+        item for result in report["Results"] for item in result.get("Vulnerabilities") or []
+    ]
+    return {
+        "bySeverity": dict(Counter(item["Severity"] for item in packages)),
+        "distinctAdvisories": len({item["VulnerabilityID"] for item in packages}),
+        "withFixedVersion": sum(bool(item.get("FixedVersion")) for item in packages),
+    }
+
+
 if __name__ == "__main__":
-    blocked = findings(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")))
+    report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    blocked = findings(report)
+    print(json.dumps(summary(report), sort_keys=True))
     for target, identifier, severity in blocked:
         print(f"{severity}: {identifier} in {target}")
     print(f"Image scan: {len(blocked)} HIGH/CRITICAL findings")

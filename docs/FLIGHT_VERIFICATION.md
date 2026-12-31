@@ -1,5 +1,7 @@
 # Flight Recorder verification
 
+This report covers the first Flight Recorder release at `20c4dca`. See [follow-up verification](UPGRADE_VERIFICATION.md) for the next release.
+
 The starting point was `1ef5805aa39fe57671a3f79b1d9497fadf23e4d2` on main. All measurements below were taken on one Debian 13 x86-64 cloud machine with two CPU equivalents and an 8 GiB memory limit. The source build used Amazon Corretto 21.0.13.1, Apache Maven 3.9.11, Node 24.22.3 and Python 3.12. The reference was built separately with Lucene 10.3.1.
 
 ## What changed and why

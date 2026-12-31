@@ -16,7 +16,7 @@ an independent relevance reference. The shutdown test found a real race; its fai
 is retained and the production fix strengthened the regression rather than weakening it.
 
 Limits that hold the score down: memory-heavy posting maps and replay,
-static sharding, asynchronous read replicas without write promotion, no cross-shard transaction, bounded but cooperative
+fixed partition counts, a single sequencer for managed placement, no cross-shard transaction, bounded but cooperative
 cancellation, limited filesystem failure model, small experimental workloads, one relevance
 dataset and no real disk-full testing. Linux/Compose CI has now executed; Windows cleanup
 follow-up is recorded in CHECKPOINT.md. The 3D display contributes

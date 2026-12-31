@@ -5,3 +5,5 @@ work
 evidence
 **/node_modules
 web/dist
+
+managed-data

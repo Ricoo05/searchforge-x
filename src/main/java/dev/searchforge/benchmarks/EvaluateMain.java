@@ -10,8 +10,9 @@ import java.util.*;
 /** Reads BEIR JSONL, writes deterministic top-100 runs; metric computation is separate. */
 public final class EvaluateMain {
   public static void main(String[] args) throws Exception {
-    if (args.length != 3)
-      throw new IllegalArgumentException("EvaluateMain corpus.jsonl queries.jsonl output.json");
+    if (args.length != 3 && !(args.length == 4 && args[3].equals("--hybrid")))
+      throw new IllegalArgumentException(
+          "EvaluateMain corpus.jsonl queries.jsonl output.json [--hybrid]");
     var documents = new ArrayList<Document>();
     var external = new HashMap<Long, String>();
     try (var lines = Files.lines(Path.of(args[0]))) {
@@ -36,6 +37,16 @@ public final class EvaluateMain {
             result.hits().stream()
                 .map(hit -> Map.of("id", external.get(hit.id()), "score", hit.score()))
                 .toList();
+        if (args.length == 4) {
+          var request =
+              new Hybrid.Request(row.path("text").asText(), List.of(), 0.5, 100, 0, 100, 30000);
+          hits =
+              Hybrid.fuse(request, result.hits(), Hybrid.nearest(index, request).hits())
+                  .hits()
+                  .stream()
+                  .map(hit -> Map.of("id", external.get(hit.id()), "score", hit.score()))
+                  .toList();
+        }
         run.put(row.path("_id").asText(), hits);
       }
     }

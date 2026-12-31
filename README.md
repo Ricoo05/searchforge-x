@@ -13,12 +13,19 @@ live worker diagnostics and the saved ranking side by side. MIT licensed.
 
 [Flight Recorder walkthrough and API](docs/FLIGHT_RECORDER.md) · [Cloud verification and measurements](docs/FLIGHT_VERIFICATION.md)
 
-**Run the failure demo** with JDK 21, Apache Maven 3.9.x and Python 3.12 from a checkout.
+**Try [managed shards and hybrid retrieval](docs/MANAGED_AND_HYBRID.md).** Kill a serving primary,
+write through its replacement, watch a returning worker catch up, and verify the ranking after
+coordinator restart. In the app, run a search and choose **Run live hybrid search** to inspect
+BM25 and vector ranks. Existing deployments keep their original routing and scoring.
+See [the follow-up measurements](docs/UPGRADE_VERIFICATION.md) for relevance, latency and image findings.
+
+**Run the failure demos** with JDK 21, Apache Maven 3.9.x and Python 3.12 from a checkout.
 It creates disposable worker directories and kills only its own worker JVMs.
 
 ```sh
 mvn clean verify
 python scripts/flight_demo.py
+python scripts/managed_demo.py
 ```
 
 **Try locally with Docker.** The [quick start](#run-locally) walks through loading the sample
@@ -166,9 +173,11 @@ GitHub Actions runs tests on Windows and Ubuntu and checks Compose startup, work
 and recovery. See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?query=branch%3Amain)
 for the current results.
 
-The engine uses in-memory posting maps, a 256 MiB per-file cap and static shard ownership.
-Replicas are asynchronous and read-only. There is no automatic promotion, global ingestion
-transaction, authentication, TLS, or power-loss guarantee.
+The engine uses in-memory posting maps, a 256 MiB per-file cap and fixed logical partitions.
+The default workers have static ownership and optional asynchronous followers. Managed mode
+moves serving roles and requires two synchronized worker copies for acknowledgment.
+It relies on a single durable coordinator. There is no global ingestion transaction, public API
+authentication, built-in TLS or verified hardware power-loss guarantee.
 Use trusted local data/directories; do not expose administrative ports publicly. Tested
 process-crash recovery is narrower than general fault tolerance or production readiness.
 

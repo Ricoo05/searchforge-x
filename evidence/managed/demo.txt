@@ -1,0 +1,10 @@
+coordinator_ready port=46121
+request_error type=IOException
+Placement in 3648.4 ms [['http://127.0.0.1:40619', 'http://127.0.0.1:39539'], ['http://127.0.0.1:39539', 'http://127.0.0.1:44941'], ['http://127.0.0.1:44941', 'http://127.0.0.1:40619']]
+Placement in 552.0 ms [['http://127.0.0.1:39539', 'http://127.0.0.1:44941'], ['http://127.0.0.1:44941', 'http://127.0.0.1:39539'], ['http://127.0.0.1:39539', 'http://127.0.0.1:44941']]
+{"writeToReplayMillis": 193.81, "receipt": {"status": "COMPLETE", "shards": [{"shard": 0, "generation": 2, "status": "ACKNOWLEDGED", "copies": 2}, {"shard": 1, "generation": 2, "status": "ACKNOWLEDGED", "copies": 2}]}, "coverage": "COMPLETE", "samePositions": 9, "before": {"0": 1, "1": 1, "2": 1}, "after": {"0": 2, "1": 2, "2": 1}}
+Placement in 573.7 ms [['http://127.0.0.1:40619', 'http://127.0.0.1:39539'], ['http://127.0.0.1:39539', 'http://127.0.0.1:44941'], ['http://127.0.0.1:44941', 'http://127.0.0.1:40619']]
+coordinator_ready port=34207
+Placement in 586.3 ms [['http://127.0.0.1:40619', 'http://127.0.0.1:39539'], ['http://127.0.0.1:39539', 'http://127.0.0.1:44941'], ['http://127.0.0.1:44941', 'http://127.0.0.1:40619']]
+Placement in 275.7 ms [['http://127.0.0.1:40619'], ['http://127.0.0.1:40619'], ['http://127.0.0.1:40619']]
+Recovered identical ranking. One remaining copy served reads and refused writes.

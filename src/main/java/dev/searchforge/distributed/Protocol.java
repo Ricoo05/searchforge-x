@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.*;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import dev.searchforge.index.Document;
+import dev.searchforge.query.Hybrid;
 import dev.searchforge.query.Search;
 import java.util.*;
 
@@ -67,6 +68,16 @@ public final class Protocol {
       long generation,
       Search.Statistics statistics,
       int timeoutMillis) {}
+
+  public record VectorQuery(
+      Hybrid.Request request, long generation, String revision, int timeoutMillis) {}
+
+  public record HybridResult(
+      String status,
+      List<Integer> missingShards,
+      Map<Integer, FlightRecorder.Version> versions,
+      int depth,
+      Hybrid.Page page) {}
 
   public record ShardResult(int shard, String epoch, Search.Result result) {}
 

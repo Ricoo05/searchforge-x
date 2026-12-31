@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import dev.searchforge.distributed.*;
 import dev.searchforge.index.Document;
 import dev.searchforge.node.SearchEngine;
+import dev.searchforge.query.Hybrid;
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
@@ -87,7 +88,14 @@ class DistributedTest {
     command.addAll(List.of("-cp", System.getProperty("java.class.path"), main.getName()));
     command.addAll(List.of(args));
     Path log = directory.resolve(name + ".log");
-    var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    var builder = new ProcessBuilder(command).redirectErrorStream(true);
+    if (main == ManagedMain.class)
+      builder
+          .environment()
+          .put(
+              "SEARCHFORGE_CLUSTER_KEY",
+              directory.getFileName().toString() + "-test-fixture-012345");
+    var process = builder.start();
     var capture = Capture.start(process);
     long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
     while (System.nanoTime() < until && process.isAlive()) {
@@ -639,6 +647,182 @@ class DistributedTest {
             type.contains(";") ? 400 : 415,
             client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
       }
+    }
+  }
+
+  private Child managed(String name, int port, String... origins) throws Exception {
+    var args =
+        new ArrayList<>(
+            List.of(
+                origins.length == 0 ? "worker" : "coordinator",
+                "" + port,
+                directory.resolve(name + ".ready").toString(),
+                directory.resolve(name).toString(),
+                "3"));
+    args.addAll(List.of(origins));
+    return start(name, ManagedMain.class, args.toArray(String[]::new));
+  }
+
+  private void placement(HttpClient client, Child leader, String... origins) throws Exception {
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    List<?> last = List.of();
+    do {
+      last = post(client, leader.uri, "/topology", Map.of(), List.class);
+      boolean ready = last.size() == 3;
+      for (int id = 0; id < last.size(); id++) {
+        var row = (Map<?, ?>) last.get(id);
+        var expected = new ArrayList<String>();
+        for (int copy = 0; copy < Math.min(2, origins.length); copy++)
+          expected.add(origins[(id + copy) % origins.length]);
+        ready &= expected.equals(row.get("owners"));
+      }
+      if (ready) return;
+      Thread.sleep(50);
+    } while (System.nanoTime() < until);
+    fail("Unexpected assignment " + last);
+  }
+
+  @Test
+  void managedPromotionRebalancesAndFencesDegradedWrites() throws Exception {
+    try (var a = managed("a", 0);
+        var b = managed("b", 0);
+        var c = managed("c", 0);
+        var client = HttpClient.newHttpClient()) {
+      String aa = a.uri.toString(), bb = b.uri.toString(), cc = c.uri.toString();
+      var query = new Protocol.QueryRequest("fresh", 0, 10, 5000);
+      var write = new Protocol.Batch(List.of(new Document(3, "fresh")), Set.of(1L));
+      var denied =
+          HttpRequest.newBuilder(a.uri.resolve("/s/0/apply"))
+              .POST(HttpRequest.BodyPublishers.ofString("{}"))
+              .build();
+      assertEquals(403, client.send(denied, HttpResponse.BodyHandlers.discarding()).statusCode());
+      try (var leader = managed("leader", 0, aa, bb, cc)) {
+        placement(client, leader, aa, bb, cc);
+        assertEquals(
+            "COMPLETE",
+            post(
+                    client,
+                    leader.uri,
+                    "/ingest",
+                    new Protocol.Batch(
+                        List.of(
+                            new Document(1, "old"), new Document(2, "old"), new Document(3, "old")),
+                        Set.of()),
+                    Map.class)
+                .get("status"));
+        a.process.destroyForcibly().waitFor();
+        placement(client, leader, bb, cc);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+          var writes = new ArrayList<Future<Map>>();
+          for (long id : List.of(6L, 9L, 12L)) {
+            writes.add(
+                pool.submit(
+                    () ->
+                        post(
+                            client,
+                            leader.uri,
+                            "/ingest",
+                            new Protocol.Batch(List.of(new Document(id, "concurrent")), Set.of()),
+                            Map.class)));
+          }
+          for (var task : writes) assertEquals("COMPLETE", task.get().get("status"));
+        }
+
+        assertEquals(
+            "COMPLETE", post(client, leader.uri, "/ingest", write, Map.class).get("status"));
+        assertEquals(
+            1,
+            post(client, leader.uri, "/search", query, Protocol.DistributedResult.class)
+                .totalHits());
+        leader.process.destroyForcibly().waitFor();
+      }
+      try (var leader = managed("leader", 0, aa, bb, cc);
+          var returning = managed("a", a.uri.getPort())) {
+        placement(client, leader, aa, bb, cc);
+        b.process.destroyForcibly().waitFor();
+        c.process.destroyForcibly().waitFor();
+        placement(client, leader, aa);
+        var result = post(client, leader.uri, "/search", query, Protocol.DistributedResult.class);
+        assertEquals("COMPLETE", result.status());
+        assertEquals(1, result.totalHits());
+        assertEquals(5L, result.generations().get(0));
+        var after =
+            post(
+                client,
+                leader.uri,
+                "/search",
+                new Protocol.QueryRequest("concurrent", 0, 10, 5000),
+                Protocol.DistributedResult.class);
+        assertEquals(3, after.totalHits());
+        assertEquals("FAILED", post(client, leader.uri, "/ingest", write, Map.class).get("status"));
+        returning.process.destroyForcibly().waitFor();
+        placement(client, leader);
+        assertEquals(
+            "FAILED",
+            post(client, leader.uri, "/search", query, Protocol.DistributedResult.class).status());
+      }
+    }
+  }
+
+  @Test
+  void hybridUsesGlobalRanksAndTracksCoverageAcrossRealWorkers() throws Exception {
+    try (var a = worker(0, 0);
+        var b = worker(1, 0);
+        var c = worker(2, 0);
+        var coordinator =
+            start(
+                "hybrid",
+                CoordinatorMain.class,
+                "0",
+                directory.resolve("hybrid.ready").toString(),
+                a.uri.toString(),
+                b.uri.toString(),
+                c.uri.toString());
+        var client = HttpClient.newHttpClient()) {
+      var docs =
+          List.of(
+              new Document(1, "fox", Map.of("sfx.vector", "0,1")),
+              new Document(2, "vulpine", Map.of("sfx.vector", "1,0")),
+              new Document(3, "fox", Map.of("sfx.vector", "0.8,0.2")));
+      post(client, coordinator.uri, "/ingest", new Protocol.Batch(docs, Set.of()), Map.class);
+      var req = new Hybrid.Request("fox", List.of(1.0, 0.0), 0.8, 3, 0, 3, 5000);
+      var report = post(client, coordinator.uri, "/hybrid", req, Protocol.HybridResult.class);
+      assertEquals("COMPLETE", report.status());
+      assertEquals(3, report.versions().size());
+      var hits = report.page().hits();
+      assertEquals(List.of(3L, 1L, 2L), hits.stream().map(Hybrid.Hit::id).toList());
+      assertEquals(1, hits.get(2).vectorRank());
+      assertEquals(0, hits.get(2).bm25Rank());
+      assertEquals(1, hits.get(1).bm25Rank());
+      assertEquals(2, hits.getFirst().vectorRank());
+      var page = new Hybrid.Request("fox", List.of(1.0, 0.0), 0.8, 3, 1, 2, 5000);
+      assertEquals(
+          hits.subList(1, 3),
+          post(client, coordinator.uri, "/hybrid", page, Protocol.HybridResult.class)
+              .page()
+              .hits());
+      c.process.destroyForcibly().waitFor();
+      var partial = post(client, coordinator.uri, "/hybrid", req, Protocol.HybridResult.class);
+      assertEquals("PARTIAL", partial.status());
+      assertEquals(List.of(2), partial.missingShards());
+      assertEquals(2, partial.page().candidates());
+    }
+  }
+
+  @Test
+  void serverSerializationFailureIsNotReportedAsBadClientInput() throws Exception {
+    try (var server = new JsonServer("127.0.0.1", 0);
+        var client = HttpClient.newHttpClient()) {
+      server.post("/test", Map.class, ignored -> new Object());
+      server.start();
+      var request =
+          HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/test"))
+              .header("Content-Type", "application/json")
+              .POST(HttpRequest.BodyPublishers.ofString("{}"))
+              .build();
+      var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+      assertEquals(500, response.statusCode());
+      assertTrue(response.body().contains("Response serialization failed"));
     }
   }
 }

@@ -170,3 +170,22 @@ test('recording keeps page boundaries and explains a live replacement', async ({
     );
   }
 });
+
+test('hybrid comparison shows live ranks without replacing pinned results', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page
+    .getByLabel('Search query', { exact: true })
+    .fill('portfoliobrowserfixture');
+  await page.getByRole('button', { name: 'Run search' }).click();
+  await expect(page.locator('.result-card')).toHaveCount(10);
+  const first = await page.locator('.result-card').first().innerText();
+  await page.getByRole('button', { name: 'Run live hybrid search' }).click();
+  await expect(page.locator('.hybrid')).toContainText('COMPLETE');
+  const top = page.locator('.hybrid summary').first();
+  await expect(top).toContainText('BM25 1 · Vector 1');
+  await top.click();
+  await expect(page.locator('.hybrid')).toContainText('Fusion score');
+  expect(await page.locator('.result-card').first().innerText()).toBe(first);
+});

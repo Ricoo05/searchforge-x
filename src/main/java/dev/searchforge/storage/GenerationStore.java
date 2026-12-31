@@ -16,6 +16,8 @@ public final class GenerationStore implements AutoCloseable {
     SEGMENT_FORCED,
     MANIFEST_MID_WRITE,
     MANIFEST_FORCED,
+    DATA_DIRECTORY_FORCED,
+    MANIFEST_RENAMED,
     COMMIT_PUBLISHED,
     RECOVERY_SEGMENT_READ
   }
@@ -29,6 +31,22 @@ public final class GenerationStore implements AutoCloseable {
   private final FileChannel lockChannel;
   private final FileLock lock;
   private final Fault fault;
+  // Windows does not support directory FileChannels. Strict mode never downgrades.
+  private final boolean syncDirectories =
+      !System.getProperty("os.name").startsWith("Windows")
+          || Boolean.getBoolean("searchforge.strictDurability");
+
+  public boolean directorySyncEnabled() {
+    return syncDirectories;
+  }
+
+  private void forceDirectory(Path path) throws IOException {
+    if (!syncDirectories) return;
+    try (var channel = FileChannel.open(path, StandardOpenOption.READ)) {
+      channel.force(true);
+    }
+  }
+
   private boolean closed;
 
   public GenerationStore(Path directory) throws IOException {
@@ -38,7 +56,11 @@ public final class GenerationStore implements AutoCloseable {
   public GenerationStore(Path directory, Fault fault) throws IOException {
     this.directory = directory.toAbsolutePath();
     this.fault = fault;
+    var created = new ArrayList<Path>();
+    for (Path p = this.directory; p != null && !Files.exists(p); p = p.getParent()) created.add(p);
     Files.createDirectories(this.directory);
+    forceDirectory(this.directory);
+    for (Path p : created) forceDirectory(p.getParent());
     lockChannel =
         FileChannel.open(
             this.directory.resolve("writer.lock"),
@@ -53,6 +75,22 @@ public final class GenerationStore implements AutoCloseable {
       throw ex;
     }
     lock = acquired;
+  }
+
+  /** Bind the managed data directory before its first use, under the writer lock. */
+  public synchronized void bindPartition(String role, int shard, int count) throws IOException {
+    ensureOpen();
+    Path file = directory.resolve("partition");
+    String expected = role + " " + shard + " " + count;
+    if (Files.notExists(file)) {
+      try (var markers = Files.newDirectoryStream(directory, "commit-*.manifest")) {
+        if (markers.iterator().hasNext()) throw new IOException("Unbound, nonempty partition");
+      }
+      Files.writeString(file, expected, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
+      forceDirectory(directory);
+    }
+    if (!Files.readString(file).equals(expected))
+      throw new IOException("Partition assignment mismatch");
   }
 
   private static final int FULL = 0x53464d31, REDO = 0x53464d32, CHECKPOINT = 0x53464d33;
@@ -222,8 +260,13 @@ public final class GenerationStore implements AutoCloseable {
     Path pending = directory.resolve("pending-" + generation + ".manifest");
     writeForced(pending, manifest, Stage.MANIFEST_MID_WRITE);
     fault.at(Stage.MANIFEST_FORCED);
+    // Make data names durable before a commit can point to them.
+    forceDirectory(directory);
+    fault.at(Stage.DATA_DIRECTORY_FORCED);
     Files.move(
         pending, commit, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+    fault.at(Stage.MANIFEST_RENAMED);
+    forceDirectory(directory);
     head = generation;
     if (type != CHECKPOINT) revision = digest;
     fault.at(Stage.COMMIT_PUBLISHED);
@@ -277,6 +320,7 @@ public final class GenerationStore implements AutoCloseable {
         }
       }
     }
+    forceDirectory(directory);
     try (var files = Files.newDirectoryStream(directory, "segment-*.sfx")) {
       for (Path file : files) {
         String name = file.getFileName().toString();
@@ -292,6 +336,7 @@ public final class GenerationStore implements AutoCloseable {
     try (var files = Files.newDirectoryStream(directory, "pending-*.manifest")) {
       for (Path file : files) Files.delete(file);
     }
+    forceDirectory(directory);
   }
 
   @Override
