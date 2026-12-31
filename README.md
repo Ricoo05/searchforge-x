@@ -2,12 +2,24 @@
 
 [![Java correctness](https://github.com/Ricoo05/searchforge-x/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Ricoo05/searchforge-x/actions/workflows/ci.yml)
 
-SearchForge X makes document retrieval inspectable: you can trace a query from positional
-postings and BM25 through three actual worker processes to ranked, explicitly labeled results.
-Stack: Java 21, React/TypeScript, Three.js, Docker Compose. No hosted search engine handles retrieval.
-The repository is public and MIT-licensed. Local validation passes 32 Java, five Python and
-42 real-backend browser tests across Chromium, Firefox and WebKit. The badge above reports the actual main-branch workflow;
-[CI evidence](docs/CI_VALIDATION_REPORT.md) distinguishes baseline passes from subsequent runs.
+**Why did the same search return a different ranking?** SearchForge X records the exact
+shard revisions, document snippets and BM25 inputs behind a search. Page through the
+saved results while writes continue, then compare with live results to see changes in
+documents, term statistics and shard coverage.
+
+The Java 21 engine implements positional indexing, ranking, a checksummed write-ahead
+log, incremental updates and optional read replicas. The React/TypeScript app shows
+live worker diagnostics and the saved ranking side by side. MIT licensed.
+
+[Flight Recorder walkthrough and API](docs/FLIGHT_RECORDER.md) · [Cloud verification and measurements](docs/FLIGHT_VERIFICATION.md)
+
+**Run the failure demo** with JDK 21, Apache Maven 3.9.x and Python 3.12 from a checkout.
+It creates disposable worker directories and kills only its own worker JVMs.
+
+```sh
+mvn clean verify
+python scripts/flight_demo.py
+```
 
 **Try locally with Docker.** The [quick start](#run-locally) walks through loading the sample
 documents and running your first search. The app runs on your machine at `http://127.0.0.1:8090`.
@@ -53,6 +65,9 @@ Docker builds the Java backend and web frontend inside containers.
 4. Select **Search explorer**, enter `"inverted index"` with the quotes, and click **Run search**.
    The results should include **How an inverted index works** with a BM25 score. Select a worker
    in the cluster view to inspect its shard.
+5. Search for `search`. In Document studio, add ID 7 with text `search search search`.
+   Return to Search explorer and choose **Compare with live**. Expand a changed document
+   to see term contributions. Your saved pages stay fixed until expiry or eviction.
 
 Run `docker compose down` in the same folder when finished. The Docker volumes retain your index
 between runs. If startup fails, check that Docker is running and ports `8090`–`8093` are free. Use
@@ -102,25 +117,21 @@ demo: `java -jar target/searchforge-x-0.1.0-SNAPSHOT.jar`.
 - Boolean precedence, phrases, BM25, bounded top-K and deterministic ID tie-breaking.
 - Stable IDs, batch replacement/deletion, metadata and exact-text duplicate detection.
 - Delta/varint persistent postings, checksums, atomic commit markers, recovery and
-  obsolete-generation reclamation. Full generations are rebuilt on each write.
+  explicit checkpoints. Each new WAL segment stores changed postings and tombstones.
 - Serialized writers, concurrent snapshots, bounded query admission, deadlines and cancellation.
 - Actual worker processes with independent storage, shared-statistics BM25, generation checks,
   explicit COMPLETE/PARTIAL/FAILED queries and ACKNOWLEDGED/UNKNOWN write outcomes.
+- Materialized query windows, before/after explanations and revision-checked replica failover.
 - Real connected React/TypeScript interface with interactive Three.js topology and diagnostics.
 
 ## Verification and measurements
 
-`mvn test` runs 32 Java tests and `pytest scripts` runs 5 Python tests. All passed, with none skipped, on 21 December 2026.
-Real subprocess tests cover mid-segment/mid-manifest writes, force/publication boundaries,
-recovery interruption, cleanup, worker loss/restart and compatible sharded rankings.
-One shutdown race was found, fixed and strengthened with 100 regression repetitions.
-See [RELIABILITY_TESTS.md](docs/RELIABILITY_TESTS.md) and retained raw evidence.
+The [upgrade report](docs/FLIGHT_VERIFICATION.md) covers 44 Java tests, five Python
+tests, 45 Playwright runs and a fresh BEIR SciFact comparison. See the
+[recorder guide](docs/FLIGHT_RECORDER.md) for the pinned page contract and the
+[storage guide](docs/STORAGE_ENGINE.md) for migration and retention.
 
-The browser suite has 14 checks, each run in Chromium, Firefox and WebKit, for 42 runs in all.
-They include both screens at 1440, 1280, 1024, 768, 390 and 320 CSS pixels. Real worker/coordinator failures exercised partial, failed and
-uncertain-write states. Final axe observations report zero violations and zero incomplete
-rules in the sampled screens; this is not a full accessibility certification. Six original
-production queries and the original seven-document corpus/generations remain unchanged.
+### Historical v1 evidence
 
 Three independent JVM trials per variant/size measured 10,000 and 100,000 synthetic documents.
 For the 100,000-document mix, median p50 changed from 7.49 to 6.04 ms and observed sequential
@@ -155,8 +166,9 @@ GitHub Actions runs tests on Windows and Ubuntu and checks Compose startup, work
 and recovery. See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?query=branch%3Amain)
 for the current results.
 
-The engine uses full rebuilds, memory-heavy postings and a 256 MiB segment limit. There is
-no replication, global ingestion transaction, authentication, TLS, or power-loss guarantee.
+The engine uses in-memory posting maps, a 256 MiB per-file cap and static shard ownership.
+Replicas are asynchronous and read-only. There is no automatic promotion, global ingestion
+transaction, authentication, TLS, or power-loss guarantee.
 Use trusted local data/directories; do not expose administrative ports publicly. Tested
 process-crash recovery is narrower than general fault tolerance or production readiness.
 

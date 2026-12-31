@@ -1,61 +1,32 @@
-# Storage engine v1
+# Incremental storage and crash recovery
 
-Implemented sources: storage/SegmentCodec.java, storage/GenerationStore.java and
-node/SearchEngine.java under src/main/java/dev/searchforge.
+## Commit and visibility
 
-Each generation is a complete immutable segment of live documents, metadata, analyzer
-stop words, term dictionary and positional postings. IDs and positions are delta coded
-with unsigned base-128 varints. Strings are length-prefixed strict UTF-8. The format
-starts with SFX1 and a generation number; a SHA-256 trailer detects corruption.
-Term and metadata ordering is deterministic. Retained token lengths and corpus
-statistics are reconstructed from documents at startup, and every persisted posting
-is checked against that reconstruction. This intentionally trades startup speed for
-a strong consistency check. A future format can load validated postings directly.
+Each shard has an exclusive local file lock and a serialized writer. A batch is a set of unique positive IDs to upsert and a disjoint set to delete. Replacing a document removes its old postings before adding the new ones. A missing delete is harmless. Duplicate writes can advance the generation.
 
-## Commit protocol
+1. Construct an immutable positional index for just the upserts. Copy the document, length and term directories. Reanalyze the old versions of changed documents to remove their positions. Copy only affected term maps, share immutable positions and untouched posting lists, and adjust the corpus length by the delta. No query sees this candidate yet.
+2. Force one immutable redo segment, `segment-N.sfx`. Its bytes are the previous 32-byte revision, a big-endian 32-bit count of tombstones, sorted big-endian 64-bit deleted IDs and a complete SFX1 payload for the upserts. The empty starting revision is 32 zero bytes. The new revision is SHA-256 over this record. The log record is also the incremental segment. No second append stream needs coordination.
+3. Force `pending-N.manifest`, containing four-byte magic SFM2, the 64-bit generation and SHA-256 over the segment. Atomically rename it to `commit-N.manifest`. This rename commits the batch. Publish the reader, then acknowledge. An I/O exception during update requires reopening the engine because publication may have succeeded.
+4. Readers take an immutable reference. The distributed worker publishes its reader and matching revision together. Disk cleanup does not invalidate captured readers or recorded result windows.
 
-1. Build an immutable candidate index without modifying the published reader snapshot.
-2. Write segment-N.sfx; force its contents and file metadata.
-3. Write pending-N.manifest containing SFM1, N, and the complete segment's SHA-256; force it.
-4. Atomically move the pending file to commit-N.manifest. This is the commit point.
-5. Publish the in-memory snapshot, then acknowledge the update.
+This reduces steady-state durable write volume. It still copies top-level directories and whole affected posting maps, so updating a common term can be expensive. Full checkpoints require the complete corpus to fit the 256 MiB file limit. All postings remain in memory. No background merge or automatic truncation runs.
 
-There is no WAL. Full-segment publication is sufficient for the present batch-oriented
-contract, though it incurs substantial write amplification. Updates replace the old
-document and deletes omit it from the next full segment; tombstones are unnecessary
-for this architecture. All prior generations remain until explicit compaction.
+## Formats and recovery
 
-Recovery selects the greatest committed generation and verifies its manifest, segment
-checksum, format, analyzer configuration and postings. A corrupt or missing committed
-segment raises an error; recovery never silently falls back to an older generation.
-Unpublished segment and pending files are ignored and can be overwritten by a retry.
-If a commit returns an I/O error, the engine refuses further operations until reopened:
-the error may have occurred after publication, making its outcome uncertain.
+SFX1 stores the generation, stop words, documents, metadata, and a sorted dictionary with gap-coded positional postings. IDs and position deltas use unsigned base-128 varints. Strings use length-prefixed strict UTF-8. A SHA-256 trailer covers the payload. Decoding reanalyzes documents and cross-checks all persisted postings.
 
-## Ownership and cleanup
+On open, find the highest numbered commit and walk backward to a full base or generation 1. Then replay forward. Validate every required marker, file size, digest, parent revision, generation, analyzer configuration and posting list. Missing internal log records, corrupt segments or a spliced predecessor fail recovery. Unpublished segments and pending markers are ignored. The system cannot detect removal of the newest manifest with no later witness. Checksums detect accidental corruption and provide no authentication.
 
-A file lock prevents multiple processes opening the same directory. One writer serializes
-updates. Queries hold immutable in-memory snapshots, so obsolete disk segments can be
-reclaimed without invalidating readers. Every write already consolidates all live data;
-compact() verifies the newest generation, removes obsolete commit markers, then removes
-obsolete segments and pending files. This is whole-generation consolidation/reclamation,
-not an incremental multi-segment merge algorithm.
+The original SFM1 marker is a complete SFX1 snapshot. It is a valid base with the segment digest as its revision. A new batch can append directly to a v1 directory. Back up the directory while stopped before upgrading. Older binaries cannot open the new markers. Upgrade all workers and coordinators together because internal RPCs also changed.
 
-## Tested scope and limits
+## Checkpoints and retention
 
-Tests terminate independent JVMs after segment force, pending-manifest force, committed
-manifest publication, and obsolete-manifest removal. Restart produces the appropriate
-old or new complete generation, and subsequent writes succeed. See RELIABILITY_TESTS.md.
+`SearchEngine.compact()` first verifies the live chain. It forces a full `checkpoint-N.sfx` containing the preserved 32-byte head revision and an SFX1 snapshot. A forced SFM3 manifest replaces the head marker atomically, keeping its generation. Only then can obsolete checkpoints, older markers and their segments be reclaimed. Cleanup retains the same-generation segment as well as the checkpoint until a later compaction. Repeated compaction is safe. A crash before the swap leaves the original chain authoritative. After the swap recovery uses the checkpoint even if cleanup stopped midway.
 
-This supports the tested process-crash scenarios on the local Windows filesystem.
-Power loss, kernel crashes, network filesystems, disk-full behavior, and storage hardware
-failures have not been demonstrated. Directory entries are not explicitly fsynced;
-do not infer power-loss durability from file force alone. Atomic move support is required;
-there is no non-atomic fallback. Filesystem paths must be trusted local directories.
+All WAL records remain until explicit compaction. Compaction removes the history needed for a lagging follower to cross the checkpoint. Let replicas catch up first or bootstrap from a stopped copy. The sample HTTP server exposes no administrative compaction route. The Java API and write benchmark exercise this operation.
 
-Segments are capped at 256 MiB; decoding and verification hold multiple copies in memory.
-The cap is a format-v1 operational limit, not a tested scale claim. Configured stop words
-must exactly match on reopening. Future analyzer changes require a new format/migration.
+## Fault model
 
-References: [Java 21 Files.move](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/file/Files.html)
-and [FileChannel.force](https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/nio/channels/FileChannel.html).
+The commit path requires filesystem atomic moves and local locking. Staged child JVM halts cover mid-record and mid-manifest writes, both forces, publication, recovery and cleanup. Checkpoint I/O faults are injected at publication boundaries. These are process-crash and injected-error tests. Directory entries are not explicitly fsynced. Power loss, kernel failure, disk exhaustion, hostile filesystem changes and network storage remain unverified. Recovery cost increases with retained history.
+
+See [Flight Recorder](FLIGHT_RECORDER.md) for query retention and [verification](FLIGHT_VERIFICATION.md) for measured amplification.

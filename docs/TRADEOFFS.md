@@ -1,14 +1,13 @@
 # Engineering tradeoffs
 
-- Full-generation rebuilds simplify atomic updates, deletions, restart and compaction.
-  They amplify write cost and memory use. A future incremental design needs tombstones,
-  segment-level visibility and carefully tested merging.
+- One redo segment per batch reduces repeated writes. Copies of changed posting maps,
+  checkpoint cost and startup replay are the tradeoffs. See [storage](STORAGE_ENGINE.md).
 - Immutable reader snapshots make ownership and memory visibility clear. Old snapshots
   remain live while queries reference them; JVM garbage collection decides reclamation.
 - Startup reanalysis validates stored postings against documents and analyzer configuration.
   This adds startup time and memory. Checksums alone would not detect a validly checksummed
   semantic mismatch between those structures.
-- Atomic file publication avoids a WAL for this batch contract. Lack of directory fsync
+- Atomic marker publication determines which log records to replay. Lack of directory fsync
   prevents a power-loss durability claim. Tested process crashes are a narrower guarantee.
 - Standard collections favor readable code and clear invariants. Boxed TreeMap postings
   have poor memory locality; measurements should guide an array/iterator redesign.
@@ -22,8 +21,10 @@
 - HTTP JSON keeps the four-process protocol inspectable and avoids generated RPC tooling.
   Spring Boot/gRPC were preferred starting options, not mandatory; the small bounded API
   uses JDK HTTP directly. Input, identity, generation and size validation remain explicit.
-- Offset pagination is simple but bounded and unstable across updates. Search-after cursors
-  tied to retained snapshots would require stronger lifecycle management.
+- A materialized top window provides stable offsets after writes and worker loss at the
+  cost of per-query memory and extra scoring. Arbitrary queries over old data are unsupported.
+- Followers improve read coverage after failure. Restricting failover to verified revisions
+  deliberately sacrifices availability if a copy is behind or the coordinator is cold.
 - The frontend exposes measured request time and actual worker responses. It does not
   synthesize health or throughput. A local-only unauthenticated admin interface is suitable
   for this demo; public deployment requires authentication, authorization and TLS.

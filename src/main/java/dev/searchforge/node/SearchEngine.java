@@ -42,23 +42,28 @@ public final class SearchEngine implements AutoCloseable {
   }
 
   public synchronized long update(List<Document> upserts, Set<Long> deletes) {
+    return update(upserts, deletes, Optional.empty());
+  }
+
+  public synchronized long replicate(GenerationStore.Change change) {
+    ensureAvailable();
+    if (store == null
+        || change.generation() != current.get().generation() + 1
+        || !store.revision().equals(change.parent()))
+      throw new IllegalArgumentException("Replica position mismatch");
+    return update(change.upserts(), change.deletes(), Optional.of(change.revision()));
+  }
+
+  private long update(
+      List<Document> upserts, Set<Long> deletes, Optional<String> expectedRevision) {
     ensureAvailable();
     var prior = current.get();
-    var docs = new TreeMap<>(prior.documents());
-    var seen = new HashSet<Long>();
-    for (long id : deletes) {
-      if (id <= 0) throw new IllegalArgumentException("Invalid deleted ID");
-      docs.remove(id);
-    }
-    for (Document doc : upserts) {
-      if (!seen.add(doc.id()) || deletes.contains(doc.id()))
-        throw new IllegalArgumentException("Ambiguous batch: repeated or deleted upsert ID");
-      docs.put(doc.id(), doc);
-    }
-    var next = new IndexSnapshot(docs.values(), analyzer, Math.incrementExact(prior.generation()));
+    deletes = Set.copyOf(deletes);
+    var delta = new IndexSnapshot(upserts, analyzer, Math.incrementExact(prior.generation()));
+    var next = prior.apply(delta, deletes, analyzer);
     if (store != null) {
       try {
-        store.commit(next);
+        store.append(delta, deletes, expectedRevision);
       } catch (IOException ex) {
         unavailable = true;
         throw new java.io.UncheckedIOException(

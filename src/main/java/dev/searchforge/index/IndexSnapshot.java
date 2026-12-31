@@ -44,6 +44,54 @@ public final class IndexSnapshot {
     this.generation = generation;
   }
 
+  /** Copy the directories, sharing unchanged posting lists and all immutable positions. */
+  public IndexSnapshot apply(IndexSnapshot delta, Set<Long> deletes, Analyzer analyzer) {
+    if (delta.generation != Math.incrementExact(generation)
+        || !stopWords.equals(delta.stopWords)
+        || !stopWords.equals(analyzer.stopWords()))
+      throw new IllegalArgumentException("Incompatible delta");
+    if (size() == 0 && deletes.isEmpty()) return delta;
+    return new IndexSnapshot(this, delta, deletes, analyzer);
+  }
+
+  private IndexSnapshot(
+      IndexSnapshot prior, IndexSnapshot delta, Set<Long> deletes, Analyzer analyzer) {
+    generation = delta.generation;
+    stopWords = prior.stopWords;
+    var docs = new TreeMap<>(prior.documents);
+    var sizes = new HashMap<>(prior.lengths);
+    var lists = new HashMap<>(prior.postings);
+    var edited = new HashMap<String, NavigableMap<Long, List<Integer>>>();
+    var changed = new HashSet<>(delta.documents.keySet());
+    for (long id : deletes) {
+      if (id <= 0 || !changed.add(id))
+        throw new IllegalArgumentException("Invalid or conflicting delete");
+    }
+    long total = prior.totalLength + delta.totalLength;
+    for (long id : changed) {
+      Document old = docs.remove(id);
+      if (old == null) continue;
+      total -= sizes.remove(id);
+      for (var token : analyzer.analyze(old.text())) {
+        edited.computeIfAbsent(token.term(), t -> new TreeMap<>(prior.postings(t))).remove(id);
+      }
+    }
+    docs.putAll(delta.documents);
+    sizes.putAll(delta.lengths);
+    delta.postings.forEach(
+        (term, additions) ->
+            edited.computeIfAbsent(term, t -> new TreeMap<>(prior.postings(t))).putAll(additions));
+    edited.forEach(
+        (term, list) -> {
+          if (list.isEmpty()) lists.remove(term);
+          else lists.put(term, Collections.unmodifiableNavigableMap(list));
+        });
+    documents = Collections.unmodifiableNavigableMap(docs);
+    lengths = Collections.unmodifiableMap(sizes);
+    postings = Collections.unmodifiableMap(lists);
+    totalLength = total;
+  }
+
   public NavigableMap<Long, Document> documents() {
     return documents;
   }

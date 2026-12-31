@@ -20,6 +20,40 @@ export type SearchResult = {
   missingShards: number[];
   generations: Record<string, number>;
 };
+export type Recording = {
+  token: string;
+  query: string;
+  capturedAtMillis: number;
+  expiresAtMillis: number;
+  versions: Record<
+    string,
+    { generation: number; source: string; visibleSinceMillis: number }
+  >;
+  statistics: {
+    documents: number;
+    totalLength: number;
+    documentFrequencies: Record<string, number>;
+  };
+  result: SearchResult;
+};
+type Detail = {
+  rank: number;
+  hit: Hit;
+  document: { length: number; frequencies: Record<string, number> };
+  contributions: Record<string, number>;
+};
+export type Comparison = {
+  before: Recording;
+  after: Recording;
+  samePositions: number;
+  overlap: number;
+  changes: {
+    id: number;
+    before: Detail | null;
+    after: Detail | null;
+    factors: string[];
+  }[];
+};
 export type IngestResult = {
   status: string;
   shards: { shard: number; status: string; generation?: number }[];
@@ -87,6 +121,8 @@ export function useEngine() {
   const [result, setResult] = useState<SearchResult | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('');
+  const [recording, setRecording] = useState<Recording | null>(null);
+  const [comparison, setComparison] = useState<Comparison | null>(null);
   const [latency, setLatency] = useState<number | null>(null),
     [offset, setOffset] = useState(0);
   const [writing, setWriting] = useState(false),
@@ -118,11 +154,38 @@ export function useEngine() {
     const timer = setInterval(() => void refresh(), 10000);
     return () => clearInterval(timer);
   }, []);
-  async function search(value: string, from = 0) {
+  async function replay() {
+    if (!recording || queryPending.current || writePending.current) return;
+    queryPending.current = true;
+    setBusy(true);
+    setError('');
+    setComparison(null);
+    try {
+      setComparison(
+        await post<Comparison>('/replay', {
+          token: recording.token,
+          topK: 10,
+          timeoutMillis: 5000,
+        }),
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+      queryPending.current = false;
+      void refresh();
+    }
+  }
+  async function search(value: string, pageOffset?: number) {
+    const from = pageOffset ?? 0;
     if (!value.trim() || queryPending.current || writePending.current) return;
     queryPending.current = true;
     setBusy(true);
     setError('');
+    if (pageOffset === undefined) {
+      setComparison(null);
+      setRecording(null);
+    }
     setResult(null);
     setExecuted(value);
     setOffset(from);
@@ -130,12 +193,21 @@ export function useEngine() {
     const start = performance.now();
     let status = 'ERROR';
     try {
-      const response = await post<SearchResult>('/search', {
-        query: value,
-        offset: from,
-        limit: 10,
-        timeoutMillis: 5000,
-      });
+      const capture =
+        pageOffset !== undefined && recording
+          ? await post<Recording>('/page', {
+              token: recording.token,
+              offset: from,
+              limit: 10,
+            })
+          : await post<Recording>('/record', {
+              query: value,
+              offset: from,
+              limit: 10,
+              timeoutMillis: 5000,
+            });
+      const response = capture.result;
+      setRecording(capture.token ? capture : null);
       setResult(response);
       status = response.status;
     } catch (e) {
@@ -157,7 +229,7 @@ export function useEngine() {
     setWriting(true);
     setWriteError('');
     setWriteResult(null);
-    setResult(null);
+    setComparison(null);
     try {
       setWriteResult(
         await post<IngestResult>('/ingest', { upserts, deletes }, 35000),
@@ -173,6 +245,9 @@ export function useEngine() {
     }
   }
   return {
+    recording,
+    comparison,
+    replay,
     workers,
     healthError,
     checking,

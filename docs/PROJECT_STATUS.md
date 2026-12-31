@@ -24,12 +24,11 @@ See [GitHub Actions for main](https://github.com/Ricoo05/searchforge-x/actions?q
 
 Implemented positional indexing, Boolean and phrase queries, BM25 ranking, persistent index generations, partial results on worker failure, and an interactive cluster view.
 
-## In progress
-
-None.
-
-## Next
+See [Flight Recorder](FLIGHT_RECORDER.md) for incremental segments, optional replicas,
+pinned pages and rank comparisons. [Cloud verification](FLIGHT_VERIFICATION.md) covers
+the upgrade separately from the earlier CI references above.
 
 ## Known limits
 
-Writes rebuild full index generations. Postings are memory-heavy and segments are limited to 256 MiB. The system lacks replication, global ingestion transactions, authentication, TLS, and a power-loss guarantee.
+See [known limitations](KNOWN_LIMITATIONS.md) for retention, static routing, asynchronous
+replication, local-only deployment and the process-crash fault model.

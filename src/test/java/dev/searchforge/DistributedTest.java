@@ -476,4 +476,169 @@ class DistributedTest {
       assertEquals("valid", engine.snapshot().documents().get(2L).text());
     }
   }
+
+  private Child single(String name, URI leader) throws Exception {
+    var args =
+        new ArrayList<>(
+            List.of(
+                "0",
+                "1",
+                "0",
+                directory.resolve(name).toString(),
+                directory.resolve(name + ".ready").toString()));
+    if (leader != null) args.add(leader.toString());
+    return start(name, WorkerMain.class, args.toArray(String[]::new));
+  }
+
+  private void awaitGeneration(HttpClient client, Child follower, long n) throws Exception {
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+    while (System.nanoTime() < until) {
+      var health = post(client, follower.uri(), "/health", Map.of(), Map.class);
+      if (((Number) health.get("generation")).longValue() == n) return;
+      Thread.sleep(50);
+    }
+    fail("Replica never reached generation " + n);
+  }
+
+  @Test
+  void followerReplaysUpdatesAndDeletesButCannotAcceptWritesOrColdFailover() throws Exception {
+    try (var leader = single("leader", null);
+        var follower = single("follower", leader.uri());
+        var client = HttpClient.newHttpClient();
+        var c = new Coordinator(List.of(leader.uri()), Map.of(0, follower.uri()))) {
+      var recorder = new FlightRecorder(c);
+      var query = new Protocol.QueryRequest("fox", 0, 10, 5000);
+      var initial =
+          new Protocol.Batch(
+              List.of(new Document(1, "fox"), new Document(2, "blue fox")), Set.of());
+      assertEquals("COMPLETE", c.ingest(initial).get("status"));
+      awaitGeneration(client, follower, 1);
+      var pin = recorder.record(query);
+      assertEquals("primary", pin.versions().get(0).source());
+      var write =
+          HttpRequest.newBuilder(follower.uri().resolve("/ingest"))
+              .header("Content-Type", "application/json")
+              .POST(
+                  HttpRequest.BodyPublishers.ofByteArray(Protocol.JSON.writeValueAsBytes(initial)))
+              .build();
+      assertEquals(409, client.send(write, HttpResponse.BodyHandlers.discarding()).statusCode());
+      follower.close();
+      c.ingest(new Protocol.Batch(List.of(new Document(2, "fox fox fox")), Set.of(1L)));
+      try (var restarted = single("follower", leader.uri());
+          var warm = new Coordinator(List.of(leader.uri()), Map.of(0, restarted.uri()))) {
+        awaitGeneration(client, restarted, 2);
+        var fresh = new FlightRecorder(warm);
+        var before = fresh.record(query);
+        leader.close();
+        var after = fresh.record(query);
+        assertEquals("replica", after.versions().get(0).source());
+        assertEquals(before.result(), after.result());
+        assertEquals(1, after.result().totalHits());
+        assertEquals(
+            2, recorder.page(new FlightRecorder.Page(pin.token(), 0, 10)).result().totalHits());
+        try (var cold = new Coordinator(List.of(leader.uri()), Map.of(0, restarted.uri()))) {
+          assertEquals("FAILED", cold.search(query).status());
+        }
+      }
+    }
+  }
+
+  @Test
+  void staleReplicaIsExcludedUntilCaughtUp() throws Exception {
+    try (var leader = single("primary", null);
+        var other = single("other", null);
+        var follower = single("behind", other.uri());
+        var client = HttpClient.newHttpClient();
+        var c = new Coordinator(List.of(leader.uri()), Map.of(0, follower.uri()))) {
+      var query = new Protocol.QueryRequest("hot", 0, 1, 5000);
+      post(
+          client,
+          other.uri(),
+          "/ingest",
+          new Protocol.Batch(List.of(new Document(1, "different")), Set.of()),
+          Map.class);
+      awaitGeneration(client, follower, 1);
+      c.ingest(new Protocol.Batch(List.of(new Document(1, "hot")), Set.of()));
+      assertEquals(1, c.search(query).totalHits());
+      leader.close();
+      assertEquals("FAILED", c.search(query).status()); // Same counter, unrelated chain.
+    }
+  }
+
+  @Test
+  void concurrentPagesStayExactWhileReplayExplainsRankAndScope() throws Exception {
+    try (var w0 = worker(0, 0);
+        var w1 = worker(1, 0);
+        var w2 = worker(2, 0);
+        var c = new Coordinator(List.of(w0.uri(), w1.uri(), w2.uri()));
+        var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+      var recorder = new FlightRecorder(c);
+      var docs = new ArrayList<Document>();
+      for (long id = 1; id <= 21; id++) docs.add(new Document(id, "fox blue"));
+      c.ingest(new Protocol.Batch(docs, Set.of()));
+      var pin = recorder.record(new Protocol.QueryRequest("fox blue", 0, 3, 5000));
+      var page = new FlightRecorder.Page(pin.token(), 3, 3);
+      var expected = recorder.page(page);
+      assertEquals(4, expected.result().hits().getFirst().id());
+      var writer =
+          pool.submit(
+              () -> {
+                for (int i = 1; i <= 12; i++)
+                  assertEquals(
+                      "COMPLETE",
+                      c.ingest(
+                              new Protocol.Batch(
+                                  List.of(new Document(20, "fox ".repeat(i))), Set.of(1L)))
+                          .get("status"));
+                return true;
+              });
+      var readers = new ArrayList<Future<?>>();
+      for (int i = 0; i < 4; i++)
+        readers.add(
+            pool.submit(
+                () -> {
+                  for (int j = 0; j < 300; j++) assertEquals(expected, recorder.page(page));
+                }));
+      assertTrue(writer.get(15, TimeUnit.SECONDS));
+      for (var reader : readers) reader.get(5, TimeUnit.SECONDS);
+      var replay = recorder.replay(new FlightRecorder.Replay(pin.token(), 30, 5000));
+      var change = replay.changes().stream().filter(x -> x.id() == 20).findFirst().orElseThrow();
+      assertTrue(
+          change.factors().containsAll(List.of("DOCUMENT_CHANGED", "CORPUS_STATISTICS_CHANGED")));
+      assertEquals(12, change.after().document().frequencies().get("fox"));
+      assertEquals(change.after().hit().score(), change.after().contributions().get("fox"), 1e-12);
+      w1.close();
+      var partial = recorder.replay(new FlightRecorder.Replay(pin.token(), 30, 5000));
+      assertEquals(List.of(1), partial.after().result().missingShards());
+      assertTrue(partial.changes().stream().anyMatch(x -> x.factors().contains("SHARD_MISSING")));
+      w0.close();
+      w2.close();
+      assertEquals(expected, recorder.page(page));
+      var failed = recorder.replay(new FlightRecorder.Replay(pin.token(), 30, 5000));
+      assertEquals("FAILED", failed.after().result().status());
+      assertTrue(failed.changes().isEmpty());
+      assertEquals("", failed.after().token());
+    }
+  }
+
+  @Test
+  void malformedMediaTypesAndCoercedIdsAreRejected() throws Exception {
+    try (var server = new JsonServer("127.0.0.1", 0);
+        var client = HttpClient.newHttpClient()) {
+      server.post("/ingest", Protocol.Batch.class, ignored -> Map.of());
+      server.start();
+      for (String type :
+          List.of(
+              "application/jsonp", "application/json-evil", "application/json; charset=utf-8")) {
+        var request =
+            HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/ingest"))
+                .header("Content-Type", type)
+                .POST(HttpRequest.BodyPublishers.ofString("{\"upserts\":[],\"deletes\":[\"1\"]}"))
+                .build();
+        assertEquals(
+            type.contains(";") ? 400 : 415,
+            client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+      }
+    }
+  }
 }

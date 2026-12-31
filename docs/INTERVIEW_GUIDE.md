@@ -23,7 +23,7 @@ Follow with a limitation you can explain and a result from the raw evidence you 
 - Why is the heap root the worst retained hit? Prove the global top-K merge property.
 - What happens if a batch fails after deleting a document from its private working map?
 - Which line is the disk commit point? What does an IOException after it mean?
-- Why is there no WAL? What would an incremental-segment design change?
+- How does one WAL record also serve as an immutable incremental segment?
 - What do file checksums detect, and what is outside their protection?
 - Why are process-crash tests insufficient for a power-loss claim?
 - Explain memory publication, writer ownership and immutable snapshot reclamation.
@@ -66,14 +66,13 @@ Use the practical checks to assess interview readiness and identify topics to pr
 6. **Where is durable commit?** An atomic move publishes commit-N.manifest after forcing
    the segment and pending manifest. An exception after publication may still mean committed
    data; StorageTest's staged subprocess crashes verify old/new generations. See STORAGE_ENGINE.md.
-7. **Why no WAL?** Every update persists a complete generation. This simplifies recovery
-   but amplifies writes and bounds practical scale. A WAL/incremental merge design would
-   require additional replay, ordering and reclamation invariants; it is not implemented.
+7. **Why a WAL?** A forced delta and tombstones suffice for replay. Atomic marker
+   publication selects complete records. Checkpoints shorten replay and retire older records.
 8. **Do checksums prove crash safety?** They detect changed bytes, not durable hardware
    ordering or correct application semantics. Recovery also validates segment structure.
    Process termination tests do not establish power-loss or full-disk guarantees.
-9. **How are stale distributed snapshots rejected?** Each worker response carries epoch
-   and generation identity. A scoring request must match the statistics phase; otherwise
+9. **How are stale distributed snapshots rejected?** Ranking verifies generation and revision.
+   Legacy worker requests also validate the process epoch. A scoring request must match the statistics phase; otherwise
    it is rejected instead of mixing incompatible scores. DistributedTest verifies HTTP 409.
 10. **Why share global statistics?** Local df and average length can give the same term
     different score scales across shards. Coordinator gathers compatible corpus statistics

@@ -1,6 +1,6 @@
-# Distributed retrieval v1
+# Distributed retrieval and read failover
 
-Three independent WorkerMain JVM processes own separate durable directories. IDs map
+By default three independent WorkerMain JVM processes own separate durable directories. IDs map
 to shards by `id % shardCount`; workers reject incorrectly routed ingestion. Assignment
 is static; changing shard counts requires explicit reindexing. CoordinatorMain is a
 fourth independent JVM. The protocol is bounded JSON over HTTP using Java 21 HttpServer
@@ -12,17 +12,46 @@ deployment. Services bind to 127.0.0.1 by default.
 
 1. Parse/validate the query and fan out statistics requests concurrently.
 2. Each worker captures an immutable snapshot and returns its generation, process UUID,
-   document count, total retained length and document frequencies for query terms.
+   chained revision, role, document count, total retained length and document frequencies for query terms.
 3. Sum compatible statistics. Every participating worker receives the same values.
-4. Each worker verifies its UUID/generation still match. It captures that snapshot and
+4. Each worker looks up the exact generation and revision among four recent views and
    computes local top-(offset+limit) with the shared BM25 statistics.
 5. Coordinator validates shard identity, generation, result count, finite scores,
    sorted order, ID assignment and uniqueness, then merges and slices the global page.
 
 This uses a vector of shard generations, not a globally atomic ingestion transaction.
-Single-node equivalence is tested on an equivalent static corpus. Concurrent ingestion
-between phases can fail a request; there is no automatic retry or cross-request snapshot
-pinning. A captured in-memory snapshot remains safe if indexing occurs after capture.
+Single-node equivalence is tested on an equivalent static corpus. A worker restart with the same verified revision can still serve the ranking phase.
+An evicted revision cannot be replaced with a newer one. The legacy worker /search route
+continues to require a matching process UUID and current generation. The coordinator uses
+/rank or /explain with a revision in the internal epoch field. The [Flight Recorder](FLIGHT_RECORDER.md)
+pins the materialized top window across public requests.
+
+## Optional asynchronous replicas
+
+Use one extra WorkerMain per protected shard. Supply its primary URL as the sixth argument
+and use a separate directory. In CoordinatorMain replace that shard's URL argument with
+a comma-separated primary and replica pair. For example, after starting the three primary
+workers on 8091 to 8093, run these in separate terminals.
+
+```sh
+java -cp target/searchforge-x-0.1.0-SNAPSHOT.jar dev.searchforge.distributed.WorkerMain 0 3 8094 data/copy0 data/copy0.ready http://127.0.0.1:8091
+java -cp target/searchforge-x-0.1.0-SNAPSHOT.jar dev.searchforge.distributed.CoordinatorMain 8090 data/coordinator.ready http://127.0.0.1:8091,http://127.0.0.1:8094 http://127.0.0.1:8092 http://127.0.0.1:8093
+```
+
+The follower requests successive committed batches over /changes, up to 32 per poll with
+a 200 ms delay between polls. It checks the predecessor and recomputes the revision before
+publication. Followers reject writes. A follower starting empty can replay an unpruned v2 log.
+For v1 bases, compacted histories or divergence, stop the processes, retain the old directories
+for diagnosis and copy a consistent primary directory into a fresh follower directory.
+Restart both roles. A stalled or disconnected follower has no bounded lag guarantee.
+
+A running coordinator remembers the highest revision counter observed from primary statistics
+or an acknowledged write. If primary statistics are unavailable, only a follower matching
+that counter **and** digest can supply statistics. Cold coordinators cannot verify a follower
+until they observe the primary. A scoring failure may retry on a follower serving exactly the
+requested revision. Writes always target the configured primary. No quorum or election is involved.
+A write bypassing this coordinator, or one with unknown outcome, may be invisible during failover.
+Diagnostics show primary availability separately from follower state. Coverage counts logical shards.
 
 ## Status contract
 
@@ -41,8 +70,7 @@ process readiness; coordinator health does not imply every worker is available.
 Deadlines include queuing. Approximately half the budget is reserved for statistics and
 half for scoring. A coordinator permits eight concurrent queries. Fanout workers, queues,
 HTTP workers, connection limits and response sizes are bounded. Query cancellation is
-cooperative. There is no replication or automatic failover: worker recovery means restarting
-the process against its existing storage and rerunning the query. No high-availability claim.
+cooperative. The default unreplicated deployment requires restarting a lost worker.
 
 Duplicate ingestion replaces the same IDs, preserving searchable state; generations may
 advance. This is not exactly-once delivery. Partial multi-shard ingestion is not transactional.
@@ -52,8 +80,8 @@ the write was absent. Ambiguous duplicate/delete-upsert IDs are rejected before 
 
 ## Endpoints
 
-All endpoints use POST and JSON. Workers: /stats, /search, /ingest, /health.
-Coordinator: /search, /ingest, /diagnostics and /health; GET / serves the built React app.
+All endpoints use POST and JSON. Workers support /stats, /search, /rank, /explain, /changes, /ingest and /health.
+Coordinator endpoints include /search, /record, /replay, /page, /ingest, /diagnostics and /health. GET / serves the built React app.
 All JSON endpoints require application/json; no cross-origin browser access is enabled.
 Public query fields: query, offset, limit, timeoutMillis.
 Require offset+limit <=1000 and timeoutMillis 1..30000. Worker ingress batches have at most
@@ -62,7 +90,7 @@ only title metadata is included in distributed snippets (bounded to 128 code poi
 
 No authentication or TLS is implemented. This is a trusted local development deployment.
 Compose publishes ports only on host loopback; internal containers use a private bridge.
-Do not expose administrative endpoints publicly. Services have no destructive HTTP endpoint.
+Do not expose administrative endpoints publicly. The ingestion endpoint can replace or delete documents.
 
 ## Run
 

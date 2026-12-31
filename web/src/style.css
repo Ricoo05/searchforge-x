@@ -1930,3 +1930,55 @@ footer {
     scroll-behavior: auto !important;
   }
 }
+
+.recorder {
+  padding: var(--s4);
+  margin-top: var(--s4);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.recorder-head,
+.versions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.recorder-head b {
+  font-size: 16px;
+}
+.recorder button {
+  padding: 8px 12px;
+  color: var(--on-dark);
+  background: var(--charcoal);
+  border: 0;
+  border-radius: var(--r2);
+}
+.recorder button:hover {
+  background: var(--accent-hover);
+}
+.recorder p {
+  margin: var(--s2) 0;
+}
+.version {
+  flex: 1 1 180px;
+  min-width: 0;
+  padding: var(--s2);
+  background: var(--paper);
+}
+.version span {
+  display: inline-block;
+  margin-right: var(--s3);
+  font-family: monospace;
+  color: var(--accent-hover);
+}
+.recorder summary {
+  cursor: pointer;
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}

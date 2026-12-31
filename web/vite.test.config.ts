@@ -11,9 +11,14 @@ export default defineConfig(({ mode }) => ({
             configureServer(server) {
               server.middlewares.use((request, _response, next) => {
                 if (
-                  ['/search', '/ingest', '/diagnostics'].includes(
-                    request.url ?? '',
-                  )
+                  [
+                    '/search',
+                    '/record',
+                    '/page',
+                    '/replay',
+                    '/ingest',
+                    '/diagnostics',
+                  ].includes(request.url ?? '')
                 )
                   setTimeout(next, 1500);
                 else next();
@@ -28,6 +33,9 @@ export default defineConfig(({ mode }) => ({
     port: 5274,
     strictPort: true,
     proxy: {
+      '/record': 'http://127.0.0.1:8290',
+      '/replay': 'http://127.0.0.1:8290',
+      '/page': 'http://127.0.0.1:8290',
       '/search': 'http://127.0.0.1:8290',
       '/diagnostics': 'http://127.0.0.1:8290',
       '/ingest': 'http://127.0.0.1:8290',

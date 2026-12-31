@@ -10,6 +10,8 @@ import java.util.concurrent.*;
 public final class JsonServer implements AutoCloseable {
   static {
     // These JDK 21 properties use seconds (verified against the bundled JDK source).
+    // Avoid delayed ACK stalls between headers and the small JSON response body.
+    System.setProperty("sun.net.httpserver.nodelay", "true");
     System.setProperty("sun.net.httpserver.maxReqTime", "10");
     System.setProperty("sun.net.httpserver.maxRspTime", "40");
     System.setProperty("sun.net.httpserver.maxReqHeaderSize", "8192");
@@ -51,7 +53,7 @@ public final class JsonServer implements AutoCloseable {
             }
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null
-                || !contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json")) {
+                || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
               respond(exchange, 415, Map.of("error", "application/json required"));
               return;
             }

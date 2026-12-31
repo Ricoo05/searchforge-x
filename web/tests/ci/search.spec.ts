@@ -129,3 +129,44 @@ for (const width of [1440, 1280, 1024, 768, 390, 320])
       ).toBeTruthy();
     }
   });
+
+test('recording keeps page boundaries and explains a live replacement', async ({
+  page,
+  request,
+}) => {
+  const write = async (text: string) => {
+    const r = await request.post('/ingest', {
+      data: {
+        upserts: [
+          { id: 10024, text, metadata: { title: 'Browser fixture 24' } },
+        ],
+        deletes: [],
+      },
+    });
+    expect((await r.json()).status).toBe('COMPLETE');
+  };
+  await page.goto('/');
+  await page
+    .getByLabel('Search query', { exact: true })
+    .fill('portfoliobrowserfixture');
+  await page.getByRole('button', { name: 'Run search' }).click();
+  await expect(page.locator('.result-card')).toHaveCount(10);
+  try {
+    await write('portfoliobrowserfixture '.repeat(30));
+    await page.getByRole('button', { name: 'Next →' }).click();
+    await expect(page.locator('.result-card').first()).toContainText(
+      'DOC 10010',
+    );
+    await page.getByRole('button', { name: 'Compare with live' }).click();
+    await expect(
+      page.locator('.recorder summary').filter({ hasText: 'Doc 10024' }),
+    ).toContainText('entered top k');
+    await expect(page.locator('.result-card').first()).toContainText(
+      'DOC 10010',
+    );
+  } finally {
+    await write(
+      'portfoliobrowserfixture literal <script>untrusted</script> café 東京.',
+    );
+  }
+});

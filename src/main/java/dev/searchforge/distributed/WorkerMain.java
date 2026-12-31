@@ -2,8 +2,8 @@ package dev.searchforge.distributed;
 
 import dev.searchforge.analyzer.Analyzer;
 import dev.searchforge.node.*;
-import dev.searchforge.query.*;
 import dev.searchforge.storage.GenerationStore;
+import java.net.URI;
 import java.nio.file.*;
 import java.time.Duration;
 import java.util.*;
@@ -11,14 +11,15 @@ import java.util.concurrent.*;
 
 public final class WorkerMain {
   public static void main(String[] args) throws Exception {
-    if (args.length != 5)
+    if (args.length != 5 && args.length != 6)
       throw new IllegalArgumentException(
-          "Usage: WorkerMain shard shardCount port dataDirectory readyFile");
+          "Usage: WorkerMain shard shardCount port dataDirectory readyFile [primaryURL]");
     int shard = Integer.parseInt(args[0]), shards = Integer.parseInt(args[1]);
     if (shards < 1 || shards > 64 || shard < 0 || shard >= shards)
       throw new IllegalArgumentException("Invalid shard assignment");
     var analyzer = new Analyzer();
-    var engine = new SearchEngine(analyzer, new GenerationStore(Path.of(args[3])));
+    var store = new GenerationStore(Path.of(args[3]));
+    var engine = new SearchEngine(analyzer, store);
     if (engine.snapshot().documents().keySet().stream().anyMatch(id -> id % shards != shard)) {
       engine.close();
       throw new IllegalArgumentException("Stored documents conflict with shard assignment");
@@ -28,101 +29,69 @@ public final class WorkerMain {
         new JsonServer(
             System.getenv().getOrDefault("SEARCHFORGE_BIND", "127.0.0.1"),
             Integer.parseInt(args[2]));
-    String epoch = UUID.randomUUID().toString();
+    var state = new Shard(shard, shards, analyzer, engine, store);
+    var replica =
+        args.length == 6
+            ? new Replica(URI.create(args[5]), state::position, state::replicate)
+            : null;
     server.post(
-        "/stats",
-        Protocol.StatsRequest.class,
-        request -> {
-          var index = engine.snapshot();
-          return new Protocol.ShardStats(
-              shard,
-              shards,
-              epoch,
-              index.generation(),
-              Search.statistics(index, Query.parse(request.query(), analyzer)));
-        });
-    server.post(
-        "/search",
-        Protocol.ShardQuery.class,
-        request -> {
-          if (request.timeoutMillis() < 1 || request.timeoutMillis() > 30000)
-            throw new IllegalArgumentException("Invalid timeout");
-          var future =
-              queries.submit(
-                  () -> {
-                    var index = engine.snapshot();
-                    if (!epoch.equals(request.epoch())
-                        || index.generation() != request.generation())
-                      throw new IllegalStateException("Snapshot changed");
-                    var result =
-                        Search.execute(
-                            index,
-                            Query.parse(request.query(), analyzer),
-                            0,
-                            request.topK(),
-                            request.statistics());
-                    var snippets =
-                        result.hits().stream()
-                            .map(
-                                hit -> {
-                                  String text = hit.document().text();
-                                  int end =
-                                      text.offsetByCodePoints(
-                                          0, Math.min(512, text.codePointCount(0, text.length())));
-                                  String title =
-                                      hit.document().metadata().getOrDefault("title", "");
-                                  int titleEnd =
-                                      title.offsetByCodePoints(
-                                          0,
-                                          Math.min(128, title.codePointCount(0, title.length())));
-                                  return new Search.Hit(
-                                      hit.id(),
-                                      hit.score(),
-                                      new dev.searchforge.index.Document(
-                                          hit.id(),
-                                          text.substring(0, end),
-                                          title.isEmpty()
-                                              ? Map.of()
-                                              : Map.of("title", title.substring(0, titleEnd))));
-                                })
-                            .toList();
-                    return new Protocol.ShardResult(
-                        shard,
-                        epoch,
-                        new Search.Result(result.generation(), result.totalHits(), snippets));
-                  },
-                  Duration.ofMillis(request.timeoutMillis()));
-          try {
-            return future.get();
-          } catch (ExecutionException ex) {
-            if (ex.getCause() instanceof Exception cause) throw cause;
-            throw ex;
-          } catch (InterruptedException ex) {
-            future.cancel(true);
-            Thread.currentThread().interrupt();
-            throw ex;
-          }
-        });
+        "/stats", Protocol.StatsRequest.class, request -> state.stats(request, replica != null));
+    for (String path : List.of("/search", "/rank", "/explain")) {
+      server.post(
+          path,
+          Protocol.ShardQuery.class,
+          request -> {
+            if (request.timeoutMillis() < 1 || request.timeoutMillis() > 30000)
+              throw new IllegalArgumentException("Invalid timeout");
+            var future =
+                queries.submit(
+                    () ->
+                        state.rank(
+                            request,
+                            path.equals("/search"),
+                            path.equals("/explain"),
+                            replica != null),
+                    Duration.ofMillis(request.timeoutMillis()));
+            try {
+              return future.get();
+            } catch (ExecutionException ex) {
+              if (ex.getCause() instanceof Exception cause) throw cause;
+              throw ex;
+            } catch (InterruptedException ex) {
+              future.cancel(true);
+              Thread.currentThread().interrupt();
+              throw ex;
+            }
+          });
+    }
     server.post(
         "/ingest",
         Protocol.Batch.class,
         request -> {
-          for (var document : request.upserts())
-            if (document.id() % shards != shard)
-              throw new IllegalArgumentException("Document belongs to another shard");
-          for (long id : request.deletes())
-            if (id <= 0 || id % shards != shard)
-              throw new IllegalArgumentException("Document belongs to another shard");
-          return Map.of("generation", engine.update(request.upserts(), request.deletes()));
+          if (replica != null) throw new IllegalStateException("Read-only");
+          return state.update(request);
+        });
+    server.post(
+        "/changes",
+        Protocol.Position.class,
+        request -> {
+          if (replica != null || request.shard() != shard || request.shards() != shards)
+            throw new IllegalStateException("Invalid leader");
+          return store.next(request.generation(), request.revision(), analyzer).stream().toList();
         });
     server.post(
         "/health",
         Map.class,
         ignored -> {
-          var snapshot = engine.snapshot();
+          var view = state.current();
+          var snapshot = view.index();
           return Map.of(
               "status",
               "ready",
+              "revision",
+              view.revision(),
+              "replication",
+              replica == null ? "primary" : replica.status(),
               "shard",
               shard,
               "generation",
@@ -139,6 +108,7 @@ public final class WorkerMain {
             new Thread(
                 () -> {
                   server.close();
+                  if (replica != null) replica.close();
                   queries.close();
                   try {
                     engine.close();

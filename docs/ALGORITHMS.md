@@ -16,8 +16,11 @@ Document frequency is the number of documents in that term's map. Documents and 
 are owned immutable copies. Empty documents contribute to N with length zero.
 
 For T retained token occurrences and D documents, indexing requires O(T log D) posting
-map work and O(T + D) storage, with substantial boxed-object overhead. Each batch rebuilds
-the whole live index. There is no incremental indexing performance claim.
+map work and O(T + D) storage, with substantial boxed-object overhead. An update copies the
+document and length directories and the vocabulary map. It also copies the posting map
+for each touched term once. Cost therefore depends on D, vocabulary size and the sum
+of touched document frequencies as well as the changed text. Unaffected postings and
+immutable position lists are shared. See [storage](STORAGE_ENGINE.md).
 
 ## Queries and phrases
 

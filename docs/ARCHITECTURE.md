@@ -1,9 +1,7 @@
 # SearchForge X architecture
 
-Status: custom retrieval, persistent generations and real multi-process search pass the
-documented correctness, process-crash, equivalence and fault tests. GitHub's Linux job and
-Compose startup/ingestion/worker-loss/recovery probes have executed successfully; consult
-CHECKPOINT.md for tested commits and Windows follow-up status.
+For the new read, write and replication paths see the [Flight Recorder design](FLIGHT_RECORDER.md)
+and [validation report](FLIGHT_VERIFICATION.md). The diagram shows the default single-copy setup.
 
 The React/TypeScript interface calls the coordinator's search, ingestion and diagnostics
 endpoints. Its Three.js topology is a visual model of the configured three-worker cluster;
@@ -28,9 +26,9 @@ Split deployment artifacts when inter-process execution requires them. Avoid emp
 Documents -> Analyzer -> immutable positional IndexSnapshot -> Query AST -> candidate sets
 -> BM25 -> bounded top-K heap -> deterministic page.
 
-The writer constructs a complete replacement snapshot before publishing an atomic reference.
-Readers capture one generation. Failed batches publish nothing. This deliberately simple
-baseline rebuilds the index on each batch; it is not the final scalable storage design.
+The writer builds a delta and publishes a new immutable reader sharing untouched posting lists.
+Invalid batches leave the reader unchanged. A failed disk operation can have an uncertain outcome.
+Readers capture one generation.
 IDs are positive caller-assigned longs; replacements preserve identity. Equal content with
 different IDs is presently permitted. Metadata is immutable and not searchable.
 
@@ -46,14 +44,13 @@ are off by default; enabling them preserves original positions but does not enfo
 the identity of omitted words in phrase matches. Leading/trailing omitted words do
 not constrain phrase boundaries. Empty analyzed operands match nothing.
 
-Pagination is offset-based over one captured snapshot. Separate requests can see
-different generations and consequently skip/repeat documents during updates.
+The live /search route uses offsets and can move between requests. The browser uses /record
+and /page for a stable top-1,000 window. /replay compares it with a new capture.
 
 ## Storage decision
 
-Versioned full immutable segments, checksum validation and atomic commit manifests are
-implemented. No WAL: acknowledgment follows full-segment publication. Explicit process
-crash tests pass; power-loss durability remains unclaimed. See STORAGE_ENGINE.md.
+Each forced WAL record doubles as an immutable positional segment. A manifest commits it.
+Checkpoints consolidate live documents. See [storage](STORAGE_ENGINE.md) for recovery limits.
 QueryExecutor bounds workers and queued requests, rejects overload, includes queue time
 in deadlines and interrupts canceled work. Cancellation remains cooperative; some bulk
 collection operations and analysis may finish before the next interruption check.

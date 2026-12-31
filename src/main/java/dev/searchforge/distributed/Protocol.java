@@ -12,6 +12,7 @@ public final class Protocol {
 
   public static final ObjectMapper JSON =
       JsonMapper.builder()
+          .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
           .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
           .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
           .enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
@@ -35,7 +36,29 @@ public final class Protocol {
   public record StatsRequest(String query) {}
 
   public record ShardStats(
-      int shard, int shards, String epoch, long generation, Search.Statistics statistics) {}
+      int shard,
+      int shards,
+      String epoch,
+      long generation,
+      Search.Statistics statistics,
+      String revision,
+      long visibleSinceMillis,
+      boolean replica) {}
+
+  public record Position(int shard, int shards, long generation, String revision) {}
+
+  public record Receipt(int shard, int shards, long generation, String revision) {}
+
+  public record Evidence(int length, String fingerprint, Map<String, Integer> frequencies) {}
+
+  public record Ranked(
+      int shard,
+      int shards,
+      String revision,
+      long visibleSinceMillis,
+      boolean replica,
+      Search.Result result,
+      Map<Long, Evidence> evidence) {}
 
   public record ShardQuery(
       String query,

@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from 'react';
 import { samples, useEngine } from './engine';
+import { Recorder } from './Recorder';
 import './style.css';
 import './audit';
 const ClusterScene = lazy(() => import('./ClusterScene'));
@@ -369,6 +370,14 @@ function App() {
                         <p>{engine.error}</p>
                       </div>
                     </div>
+                  )}
+                  {engine.recording && (
+                    <Recorder
+                      recording={engine.recording}
+                      comparison={engine.comparison}
+                      replay={engine.replay}
+                      busy={engine.busy || engine.writing}
+                    />
                   )}
                   {engine.busy && (
                     <div className="search-progress" role="status">

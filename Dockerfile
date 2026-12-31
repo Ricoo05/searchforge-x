@@ -20,7 +20,7 @@ RUN apt-get update \
     && rm -f /usr/bin/pebble \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /build/target/searchforge-x-0.1.0-SNAPSHOT.jar /app/searchforge.jar
+COPY --from=build --chmod=0644 /build/target/searchforge-x-0.1.0-SNAPSHOT.jar /app/searchforge.jar
 ENV SEARCHFORGE_BIND=0.0.0.0
 RUN mkdir /data && chown 10001:10001 /data /app
 USER 10001:10001

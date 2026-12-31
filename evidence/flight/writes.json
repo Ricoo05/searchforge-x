@@ -1,0 +1,18 @@
+{
+  "full" : {
+    "includingCheckpoint" : 1547.863370282725,
+    "checkpointBytes" : 0,
+    "amplification" : 1547.863370282725,
+    "inputTextBytes" : 16058,
+    "writtenBytes" : 24855590,
+    "reopenMs" : 63.254753
+  },
+  "incremental" : {
+    "includingCheckpoint" : 19.143666708182838,
+    "checkpointBytes" : 250171,
+    "amplification" : 3.5644538547764353,
+    "inputTextBytes" : 16058,
+    "writtenBytes" : 57238,
+    "reopenMs" : 148.365195
+  }
+}

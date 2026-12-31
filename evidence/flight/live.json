@@ -1,0 +1,29 @@
+{
+  "samples": 100,
+  "writeMs": {
+    "p50": 19.717,
+    "p95": 65.915,
+    "p99": 99.788
+  },
+  "writeStartThroughFirstSuccessfulReadMs": {
+    "p50": 49.76,
+    "p95": 181.323,
+    "p99": 295.551
+  },
+  "liveSearchMs": {
+    "p50": 31.517,
+    "p95": 90.808,
+    "p99": 309.332
+  },
+  "pageMs": {
+    "p50": 3.457,
+    "p95": 12.576,
+    "p99": 31.429
+  },
+  "identicalPinnedReads": 101,
+  "liveTop10Overlap": 9,
+  "liveUnchangedPositions": 9,
+  "failoverCoverage": 1.0,
+  "degradedCoverage": 0.5,
+  "restartThroughVerifiedReplayMs": 1538.41
+}

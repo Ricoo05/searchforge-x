@@ -4,25 +4,24 @@ The project is an educational engineering portfolio implementation.
 It has not undergone production validation. Tests demonstrate finite scenarios, not an
 absence of bugs. Passing the repository tests does not establish personal interview readiness.
 
-Storage: full rebuild/write on every batch, 256 MiB segment cap, in-memory postings,
-multiple decode copies, startup reanalysis, no WAL, no incremental multi-segment merging.
-Compaction consolidates by retaining the newest already-full generation. There is no
-power-loss, kernel-crash, network-filesystem or real disk-exhaustion guarantee.
+Each update copies in-memory directories and affected posting maps. Recovery replays all
+retained records since the last checkpoint. Checkpoints and segments must each fit 256 MiB.
+Compaction is explicit. Crash tests cover process termination, with no power-loss, kernel-crash,
+network-filesystem or actual disk-exhaustion guarantee.
 
-Distribution: static modulo sharding, no replication/rebalancing/failover, no cross-shard
-atomic writes, no exactly-once delivery, no global snapshot transaction. A write without
-an acknowledgment is UNKNOWN and may have committed. Concurrent generation changes can
-fail a query. HTTP 200 can contain PARTIAL/FAILED; clients must inspect application status.
+Shards use static modulo routing. Optional followers pull asynchronously and serve reads only
+at verified revisions. There is no automatic write promotion, shard migration, global snapshot
+transaction or exactly-once delivery. A write without acknowledgment may have committed.
+Scoring can fail if a requested view has been evicted. Check PARTIAL and FAILED even on HTTP 200.
 
 Queries: no NOT, escaping, prefix, wildcard, field queries, spelling correction, stemming
 or semantic retrieval. Stop-word-filtered phrases only enforce retained terms and gaps.
 Local page window is capped at 10,000; the distributed page window is capped at 1,000.
-Page requests can skip/repeat results under ingestion. Returned distributed snippets
+Independent live searches can skip or repeat results during ingestion. Recorded windows expire
+after ten minutes at most and can be evicted sooner. Coordinator restart loses all tokens. Returned distributed snippets
 are a leading 512-code-point excerpt, not query-centered highlighted passages.
 
-Operations: no TLS/authentication; host loopback only by default. Docker is absent locally;
-remote Linux and Compose startup/worker-loss/recovery have passed. Consult CHECKPOINT.md
-for the Windows follow-up and exact tested commit. No application hosting is deployed.
+Operations: no TLS/authentication; host loopback only by default. See FLIGHT_VERIFICATION.md for the tested Linux and container configurations. No application hosting is deployed.
 The caller must not expose worker/admin ports publicly. Single writer ownership relies on
 local filesystem locks. Administrator paths and configured worker endpoints are trusted.
 
