@@ -34,36 +34,14 @@ public final class WorkerMain {
         args.length == 6
             ? new Replica(URI.create(args[5]), state::position, state::replicate)
             : null;
-    server.post(
-        "/stats", Protocol.StatsRequest.class, request -> state.stats(request, replica != null));
-    for (String path : List.of("/search", "/rank", "/explain")) {
-      server.post(
-          path,
-          Protocol.ShardQuery.class,
-          request -> {
-            if (request.timeoutMillis() < 1 || request.timeoutMillis() > 30000)
-              throw new IllegalArgumentException("Invalid timeout");
-            var future =
-                queries.submit(
-                    () ->
-                        state.rank(
-                            request,
-                            path.equals("/search"),
-                            path.equals("/explain"),
-                            replica != null),
-                    Duration.ofMillis(request.timeoutMillis()));
-            try {
-              return future.get();
-            } catch (ExecutionException ex) {
-              if (ex.getCause() instanceof Exception cause) throw cause;
-              throw ex;
-            } catch (InterruptedException ex) {
-              future.cancel(true);
-              Thread.currentThread().interrupt();
-              throw ex;
-            }
-          });
-    }
+    registerReader(
+        server,
+        "",
+        shard,
+        state,
+        replica != null,
+        queries,
+        () -> replica == null ? "primary" : replica.status());
     server.post(
         "/ingest",
         Protocol.Batch.class,
@@ -78,30 +56,6 @@ public final class WorkerMain {
           if (replica != null || request.shard() != shard || request.shards() != shards)
             throw new IllegalStateException("Invalid leader");
           return store.next(request.generation(), request.revision(), analyzer).stream().toList();
-        });
-    server.post(
-        "/health",
-        Map.class,
-        ignored -> {
-          var view = state.current();
-          var snapshot = view.index();
-          return Map.of(
-              "status",
-              "ready",
-              "revision",
-              view.revision(),
-              "replication",
-              replica == null ? "primary" : replica.status(),
-              "shard",
-              shard,
-              "generation",
-              snapshot.generation(),
-              "documents",
-              snapshot.size(),
-              "terms",
-              snapshot.terms().size(),
-              "tokens",
-              snapshot.totalLength());
         });
     Runtime.getRuntime()
         .addShutdownHook(
@@ -120,5 +74,66 @@ public final class WorkerMain {
     Files.writeString(Path.of(args[4]), Integer.toString(server.port()));
     System.out.printf(Locale.ROOT, "worker_ready shard=%d port=%d%n", shard, server.port());
     new CountDownLatch(1).await();
+  }
+
+  static void registerReader(
+      JsonServer server,
+      String prefix,
+      int shard,
+      Shard state,
+      boolean replica,
+      QueryExecutor queries,
+      java.util.function.Supplier<String> role) {
+    server.post(
+        prefix + "/stats", Protocol.StatsRequest.class, request -> state.stats(request, replica));
+    for (String path : List.of("/search", "/rank", "/explain")) {
+      server.post(
+          prefix + path,
+          Protocol.ShardQuery.class,
+          request -> {
+            if (request.timeoutMillis() < 1 || request.timeoutMillis() > 30000)
+              throw new IllegalArgumentException("Invalid timeout");
+            var future =
+                queries.submit(
+                    () ->
+                        state.rank(
+                            request, path.equals("/search"), path.equals("/explain"), replica),
+                    Duration.ofMillis(request.timeoutMillis()));
+            try {
+              return future.get();
+            } catch (ExecutionException ex) {
+              if (ex.getCause() instanceof Exception cause) throw cause;
+              throw ex;
+            } catch (InterruptedException ex) {
+              future.cancel(true);
+              Thread.currentThread().interrupt();
+              throw ex;
+            }
+          });
+    }
+    server.post(
+        prefix + "/health",
+        Map.class,
+        ignored -> {
+          var view = state.current();
+          var snapshot = view.index();
+          return Map.of(
+              "status",
+              "ready",
+              "revision",
+              view.revision(),
+              "replication",
+              role.get(),
+              "shard",
+              shard,
+              "generation",
+              snapshot.generation(),
+              "documents",
+              snapshot.size(),
+              "terms",
+              snapshot.terms().size(),
+              "tokens",
+              snapshot.totalLength());
+        });
   }
 }

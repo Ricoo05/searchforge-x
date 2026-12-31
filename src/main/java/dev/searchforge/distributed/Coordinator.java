@@ -38,6 +38,29 @@ public final class Coordinator implements AutoCloseable {
   }
 
   public Coordinator(List<URI> workers, Map<Integer, URI> replicas) {
+    this(workers, replicas, null);
+  }
+
+  private final ManagedCluster managed;
+
+  Coordinator(ManagedCluster cluster) {
+    this(cluster.initialEndpoints(), Map.of(), cluster);
+  }
+
+  private record Endpoints(
+      List<URI> primaries, Map<Integer, URI> backups, List<ManagedCluster.Route> routes) {}
+
+  private Endpoints endpoints() {
+    if (managed == null) return new Endpoints(workers, replicas, List.of());
+    var routes = managed.routes();
+    var backups = new TreeMap<Integer, URI>();
+    for (var route : routes)
+      if (route.endpoint(true) != null) backups.put(route.head().shard(), route.endpoint(true));
+    return new Endpoints(routes.stream().map(r -> r.endpoint(false)).toList(), backups, routes);
+  }
+
+  private Coordinator(List<URI> workers, Map<Integer, URI> replicas, ManagedCluster managed) {
+    this.managed = managed;
     this.replicas = Map.copyOf(replicas);
     var all = new HashSet<>(workers);
     replicas.forEach(
@@ -74,6 +97,9 @@ public final class Coordinator implements AutoCloseable {
     if (!admission.tryAcquire()) throw new RejectedExecutionException("Coordinator overloaded");
     try {
       long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(request.timeoutMillis());
+      var placement = endpoints();
+      var workers = placement.primaries();
+      var replicas = placement.backups();
       var floor = Map.copyOf(known);
       var statsTasks = new ArrayList<CompletableFuture<Protocol.ShardStats>>();
       // Reserve approximately half the request budget for scoring after statistics.
@@ -104,6 +130,7 @@ public final class Coordinator implements AutoCloseable {
       try {
         for (int shard = 0; shard < workers.size(); shard++) {
           var value = validStats(statsTasks.get(shard), shard, false, expectedTerms);
+          if (managed != null && !placement.routes.get(shard).matches(value)) value = null;
           var minimum = floor.get(shard);
           if (value != null
               && minimum != null
@@ -114,8 +141,9 @@ public final class Coordinator implements AutoCloseable {
           else if (backups.containsKey(shard)) {
             value = validStats(backups.get(shard), shard, true, expectedTerms);
             if (value != null
-                && !new Watermark(value.generation(), value.revision()).equals(known.get(shard)))
-              value = null;
+                && (managed == null
+                    ? !new Watermark(value.generation(), value.revision()).equals(known.get(shard))
+                    : !placement.routes.get(shard).matches(value))) value = null;
           }
           if (value == null) missing.add(shard);
           else stats.put(shard, value);
@@ -302,6 +330,9 @@ public final class Coordinator implements AutoCloseable {
     if (!admission.tryAcquire()) throw new RejectedExecutionException("Coordinator overloaded");
     try {
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+      var placement = endpoints();
+      var workers = placement.primaries();
+      var replicas = placement.backups();
       var tasks =
           workers.stream()
               .map(worker -> call(worker, "/health", Map.of(), Map.class, deadline))
@@ -330,7 +361,9 @@ public final class Coordinator implements AutoCloseable {
                       "state",
                       state,
                       "matchesLastObservedPrimary",
-                      new Watermark(n.longValue(), revision).equals(known.get(shard))));
+                      managed == null
+                          ? new Watermark(n.longValue(), revision).equals(known.get(shard))
+                          : placement.routes.get(shard).head().revision().equals(revision)));
             } catch (ExecutionException | CancellationException | IOException ex) {
               row.put("replica", Map.of("state", "unavailable"));
             }
@@ -338,7 +371,14 @@ public final class Coordinator implements AutoCloseable {
           try {
             Map<?, ?> health = tasks.get(shard).get();
             if (!Integer.valueOf(shard).equals(health.get("shard"))
-                || !"ready".equals(health.get("status")))
+                || !"ready".equals(health.get("status"))
+                || (managed != null
+                    && !placement
+                        .routes
+                        .get(shard)
+                        .head()
+                        .revision()
+                        .equals(health.get("revision"))))
               throw new IOException("Invalid health response");
 
             row.put("status", "ready");
@@ -375,6 +415,7 @@ public final class Coordinator implements AutoCloseable {
       if (id <= 0) throw new IllegalArgumentException("Invalid deleted ID");
     if (!admission.tryAcquire()) throw new RejectedExecutionException("Coordinator overloaded");
     try {
+      if (managed != null) return managed.ingest(batch);
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
       var tasks = new TreeMap<Integer, CompletableFuture<Protocol.Receipt>>();
       for (int shard = 0; shard < workers.size(); shard++) {
@@ -429,6 +470,8 @@ public final class Coordinator implements AutoCloseable {
 
   private <T> CompletableFuture<T> call(
       URI worker, String path, Object body, Class<T> type, long deadline) {
+    if (worker == null)
+      return CompletableFuture.failedFuture(new IOException("No synchronized owner"));
     long remaining = deadline - System.nanoTime();
     if (remaining <= 0) return CompletableFuture.failedFuture(new TimeoutException());
     try {
@@ -437,7 +480,7 @@ public final class Coordinator implements AutoCloseable {
             long left = deadline - System.nanoTime();
             if (left <= 0) throw new TimeoutException();
             var request =
-                HttpRequest.newBuilder(worker.resolve(path))
+                HttpRequest.newBuilder(worker.resolve(managed == null ? path : path.substring(1)))
                     .timeout(Duration.ofNanos(left))
                     .header("Content-Type", "application/json")
                     .POST(

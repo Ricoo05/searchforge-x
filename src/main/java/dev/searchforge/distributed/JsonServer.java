@@ -39,6 +39,10 @@ public final class JsonServer implements AutoCloseable {
   }
 
   public <T> void post(String path, Class<T> type, Handler<T> handler) {
+    postInternal(path, type, handler, null);
+  }
+
+  <T> void postInternal(String path, Class<T> type, Handler<T> handler, String key) {
     server.createContext(
         path,
         exchange -> {
@@ -51,15 +55,21 @@ public final class JsonServer implements AutoCloseable {
               respond(exchange, 405, Map.of("error", "POST required"));
               return;
             }
+            if (key != null
+                && !key.equals(exchange.getRequestHeaders().getFirst("X-SearchForge-Key"))) {
+              respond(exchange, 403, Map.of("error", "Forbidden"));
+              return;
+            }
             String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
             if (contentType == null
                 || !contentType.split(";", 2)[0].trim().equalsIgnoreCase("application/json")) {
               respond(exchange, 415, Map.of("error", "application/json required"));
               return;
             }
-            byte[] body = exchange.getRequestBody().readNBytes(4 * 1024 * 1024 + 1);
-            if (body.length > 4 * 1024 * 1024) {
-              respond(exchange, 413, Map.of("error", "Request exceeds 4 MiB"));
+            int limit = (key == null ? 4 : 8) * 1024 * 1024;
+            byte[] body = exchange.getRequestBody().readNBytes(limit + 1);
+            if (body.length > limit) {
+              respond(exchange, 413, Map.of("error", "Request exceeds size limit"));
               return;
             }
             try {

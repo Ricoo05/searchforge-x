@@ -89,7 +89,9 @@ class StorageTest {
         if (process.isAlive()) process.destroyForcibly().waitFor();
       }
       try (var e = open(dir)) {
-        boolean committed = stage == GenerationStore.Stage.COMMIT_PUBLISHED;
+        boolean committed =
+            stage == GenerationStore.Stage.COMMIT_PUBLISHED
+                || stage == GenerationStore.Stage.MANIFEST_RENAMED;
         assertEquals(committed ? 2 : 1, e.snapshot().generation());
         assertEquals(
             committed ? "replacement" : "original", e.snapshot().documents().get(1L).text());

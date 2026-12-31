@@ -87,7 +87,14 @@ class DistributedTest {
     command.addAll(List.of("-cp", System.getProperty("java.class.path"), main.getName()));
     command.addAll(List.of(args));
     Path log = directory.resolve(name + ".log");
-    var process = new ProcessBuilder(command).redirectErrorStream(true).start();
+    var builder = new ProcessBuilder(command).redirectErrorStream(true);
+    if (main == ManagedMain.class)
+      builder
+          .environment()
+          .put(
+              "SEARCHFORGE_CLUSTER_KEY",
+              directory.getFileName().toString() + "-test-fixture-012345");
+    var process = builder.start();
     var capture = Capture.start(process);
     long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
     while (System.nanoTime() < until && process.isAlive()) {
@@ -638,6 +645,96 @@ class DistributedTest {
         assertEquals(
             type.contains(";") ? 400 : 415,
             client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode());
+      }
+    }
+  }
+
+  private Child managed(String name, int port, String... origins) throws Exception {
+    var args =
+        new ArrayList<>(
+            List.of(
+                origins.length == 0 ? "worker" : "coordinator",
+                "" + port,
+                directory.resolve(name + ".ready").toString(),
+                directory.resolve(name).toString(),
+                "3"));
+    args.addAll(List.of(origins));
+    return start(name, ManagedMain.class, args.toArray(String[]::new));
+  }
+
+  private void placement(HttpClient client, Child leader, String... origins) throws Exception {
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+    List<?> last = List.of();
+    do {
+      last = post(client, leader.uri, "/topology", Map.of(), List.class);
+      boolean ready = last.size() == 3;
+      for (int id = 0; id < last.size(); id++) {
+        var row = (Map<?, ?>) last.get(id);
+        var expected = new ArrayList<String>();
+        for (int copy = 0; copy < Math.min(2, origins.length); copy++)
+          expected.add(origins[(id + copy) % origins.length]);
+        ready &= expected.equals(row.get("owners"));
+      }
+      if (ready) return;
+      Thread.sleep(50);
+    } while (System.nanoTime() < until);
+    fail("Unexpected assignment " + last);
+  }
+
+  @Test
+  void managedPromotionRebalancesAndFencesDegradedWrites() throws Exception {
+    try (var a = managed("a", 0);
+        var b = managed("b", 0);
+        var c = managed("c", 0);
+        var client = HttpClient.newHttpClient()) {
+      String aa = a.uri.toString(), bb = b.uri.toString(), cc = c.uri.toString();
+      var query = new Protocol.QueryRequest("fresh", 0, 10, 5000);
+      var write = new Protocol.Batch(List.of(new Document(3, "fresh")), Set.of(1L));
+      var denied =
+          HttpRequest.newBuilder(a.uri.resolve("/s/0/apply"))
+              .POST(HttpRequest.BodyPublishers.ofString("{}"))
+              .build();
+      assertEquals(403, client.send(denied, HttpResponse.BodyHandlers.discarding()).statusCode());
+      try (var leader = managed("leader", 0, aa, bb, cc)) {
+        placement(client, leader, aa, bb, cc);
+        assertEquals(
+            "COMPLETE",
+            post(
+                    client,
+                    leader.uri,
+                    "/ingest",
+                    new Protocol.Batch(
+                        List.of(
+                            new Document(1, "old"), new Document(2, "old"), new Document(3, "old")),
+                        Set.of()),
+                    Map.class)
+                .get("status"));
+        a.process.destroyForcibly().waitFor();
+        placement(client, leader, bb, cc);
+        assertEquals(
+            "COMPLETE", post(client, leader.uri, "/ingest", write, Map.class).get("status"));
+        assertEquals(
+            1,
+            post(client, leader.uri, "/search", query, Protocol.DistributedResult.class)
+                .totalHits());
+        leader.process.destroyForcibly().waitFor();
+      }
+      try (var leader = managed("leader", 0, aa, bb, cc);
+          var returning = managed("a", a.uri.getPort())) {
+        placement(client, leader, aa, bb, cc);
+        b.process.destroyForcibly().waitFor();
+        c.process.destroyForcibly().waitFor();
+        placement(client, leader, aa);
+        var result = post(client, leader.uri, "/search", query, Protocol.DistributedResult.class);
+        assertEquals("COMPLETE", result.status());
+        assertEquals(1, result.totalHits());
+        assertEquals(2L, result.generations().get(0));
+        assertEquals("FAILED", post(client, leader.uri, "/ingest", write, Map.class).get("status"));
+        returning.process.destroyForcibly().waitFor();
+        placement(client, leader);
+        assertEquals(
+            "FAILED",
+            post(client, leader.uri, "/search", query, Protocol.DistributedResult.class).status());
       }
     }
   }
