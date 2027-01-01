@@ -133,8 +133,9 @@ demo: `java -jar target/searchforge-x-0.1.0-SNAPSHOT.jar`.
 
 ## Verification and measurements
 
-The [upgrade report](docs/FLIGHT_VERIFICATION.md) covers 44 Java tests, five Python
-tests, 45 Playwright runs and a fresh BEIR SciFact comparison. See the
+The latest [upgrade verification](docs/UPGRADE_VERIFICATION.md) passed 54 Java tests, six
+Python tests and 48 Playwright runs across Chromium, Firefox and WebKit. The earlier
+[Flight Recorder report](docs/FLIGHT_VERIFICATION.md) has a BEIR SciFact comparison. See the
 [recorder guide](docs/FLIGHT_RECORDER.md) for the pinned page contract and the
 [storage guide](docs/STORAGE_ENGINE.md) for migration and retention.
 
